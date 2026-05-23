@@ -432,23 +432,27 @@ recognition.interimResults = false;
 
 recognition.maxAlternatives = 1;
 
-micBtn.onclick = () => {
+let listening = false;
 
-window.speechSynthesis.cancel();
+micBtn.onclick = async () => {
 
-new Audio("/beep.mp3").play();
+if(listening) return;
+
+listening = true;
 
 micBtn.innerText = "🎙️";
+
+new Audio("/beep.mp3").play();
 
 setTimeout(() => {
 
 recognition.start();
 
-}, 300);
+}, 400);
 
 };
 
-recognition.onresult = e => {
+recognition.onresult = async (e) => {
 
 const text =
 e.results[0][0].transcript;
@@ -457,21 +461,27 @@ input.value = text;
 
 micBtn.innerText = "🎤";
 
-sendMessage();
+listening = false;
+
+await sendMessage();
 
 };
 
-recognition.onerror = e => {
+recognition.onerror = (e) => {
 
 console.log(e);
 
 micBtn.innerText = "🎤";
+
+listening = false;
 
 };
 
 recognition.onend = () => {
 
 micBtn.innerText = "🎤";
+
+listening = false;
 
 };
 
@@ -482,7 +492,7 @@ micBtn.style.display = "none";
 
 }
 
-function speak(text){
+async function speak(text){
 
 window.speechSynthesis.cancel();
 
@@ -497,7 +507,11 @@ speech.pitch = 1;
 
 speech.volume = 1;
 
+setTimeout(() => {
+
 window.speechSynthesis.speak(speech);
+
+}, 200);
 
 }
 

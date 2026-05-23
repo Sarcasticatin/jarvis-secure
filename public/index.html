@@ -134,10 +134,40 @@ transform:translateY(-1px);
 }
 
 .typing{
-opacity:0.7;
-font-size:14px;
+display:flex;
+gap:5px;
+align-items:center;
 }
 
+.typing span{
+width:8px;
+height:8px;
+background:#888;
+border-radius:50%;
+animation:bounce 1s infinite;
+}
+
+.typing span:nth-child(2){
+animation-delay:0.2s;
+}
+
+.typing span:nth-child(3){
+animation-delay:0.4s;
+}
+
+@keyframes bounce{
+
+0%,80%,100%{
+transform:scale(0.7);
+opacity:0.5;
+}
+
+40%{
+transform:scale(1);
+opacity:1;
+}
+
+}
 @media(max-width:700px){
 
 .msg{

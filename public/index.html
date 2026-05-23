@@ -287,10 +287,12 @@ audioChunks.push(e.data);
 
 mediaRecorder.onstop =
 async ()=>{
-
+stream.getTracks().forEach(
+track => track.stop()
+);
 const audioBlob =
 new Blob(audioChunks,{
-type:"audio/webm"
+type:"audio/mp4"
 });
 
 const formData =

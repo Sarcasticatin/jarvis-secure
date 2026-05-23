@@ -633,43 +633,6 @@ chat.scrollHeight;
 
 }
 
-/* typewriter */
-
-function typeWriter(text){
-
-const div =
-document.createElement("div");
-
-div.className =
-"msg bot";
-
-chat.appendChild(div);
-
-let i = 0;
-
-const speed = 10;
-
-const interval =
-setInterval(()=>{
-
-div.innerHTML +=
-text.charAt(i);
-
-chat.scrollTop =
-chat.scrollHeight;
-
-i++;
-
-if(i >= text.length){
-
-clearInterval(interval);
-
-}
-
-},speed);
-
-}
-
 /* send */
 
 async function sendMessage(){
@@ -735,9 +698,43 @@ const reply =
 data.reply ||
 "No response";
 
-typeWriter(reply);
+const botDiv =
+document.createElement("div");
+
+botDiv.className =
+"msg bot";
+
+chat.appendChild(
+botDiv
+);
+
+chat.scrollTop =
+chat.scrollHeight;
+
+let i = 0;
+
+const speed = 8;
+
+const stream =
+setInterval(()=>{
+
+botDiv.innerHTML +=
+reply.charAt(i);
+
+chat.scrollTop =
+chat.scrollHeight;
+
+i++;
+
+if(i >= reply.length){
+
+clearInterval(stream);
 
 speak(reply);
+
+}
+
+},speed);
 
 }
 catch(err){

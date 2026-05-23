@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,53 +5,160 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>JARVIS SECURE</title>
+<title>JARVIS AI</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
 
 <style>
 
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+}
+
 body{
-background:#000;
-color:#00ff00;
-font-family:monospace;
+background:#050505;
+font-family:'Orbitron',sans-serif;
+color:#00ff88;
+height:100vh;
 display:flex;
 justify-content:center;
 align-items:center;
-height:100vh;
-margin:0;
+overflow:hidden;
+}
+
+.background-glow{
+position:absolute;
+width:600px;
+height:600px;
+background:#00ff8840;
+filter:blur(120px);
+border-radius:50%;
+z-index:0;
+animation:pulse 4s infinite alternate;
+}
+
+@keyframes pulse{
+from{
+transform:scale(1);
+opacity:0.4;
+}
+to{
+transform:scale(1.3);
+opacity:0.7;
+}
 }
 
 .container{
-width:90%;
-max-width:600px;
+position:relative;
+z-index:1;
+width:95%;
+max-width:900px;
+height:92vh;
+border:1px solid #00ff88;
+background:#0a0a0acc;
+backdrop-filter:blur(10px);
+display:flex;
+flex-direction:column;
+padding:20px;
+box-shadow:0 0 40px #00ff8850;
+}
+
+.header{
+display:flex;
+justify-content:space-between;
+align-items:center;
+margin-bottom:20px;
+}
+
+.title{
+font-size:28px;
+font-weight:bold;
+letter-spacing:3px;
+}
+
+.status{
+font-size:14px;
+color:#00ffaa;
+}
+
+.chat{
+flex:1;
+overflow-y:auto;
+padding-right:10px;
+display:flex;
+flex-direction:column;
+gap:15px;
+}
+
+.message{
+padding:15px;
+border:1px solid #00ff88;
+max-width:80%;
+line-height:1.6;
+animation:fadeIn 0.4s ease;
+}
+
+.user{
+align-self:flex-end;
+background:#003322;
+}
+
+.bot{
+align-self:flex-start;
+background:#111;
+}
+
+@keyframes fadeIn{
+from{
+opacity:0;
+transform:translateY(10px);
+}
+to{
+opacity:1;
+transform:translateY(0);
+}
+}
+
+.input-area{
+display:flex;
+gap:10px;
+margin-top:20px;
 }
 
 textarea{
-width:100%;
-height:120px;
+flex:1;
 background:#000;
-color:#00ff00;
-border:2px solid #00ff00;
-padding:10px;
-font-family:monospace;
-margin-bottom:15px;
+border:1px solid #00ff88;
+color:#00ff88;
+padding:15px;
+resize:none;
+height:70px;
+font-family:'Orbitron',sans-serif;
+outline:none;
 }
 
 button{
-width:100%;
-padding:18px;
-background:#000;
-color:#00ff00;
-border:2px solid #00ff00;
-font-size:18px;
+width:140px;
+background:#00ff88;
+border:none;
+color:#000;
+font-weight:bold;
 cursor:pointer;
+font-size:16px;
+transition:0.3s;
 }
 
-#output{
-margin-top:20px;
-border:2px solid #00ff00;
-padding:15px;
-min-height:150px;
-white-space:pre-wrap;
+button:hover{
+background:#00ffaa;
+transform:scale(1.05);
+}
+
+.typing{
+font-size:14px;
+opacity:0.7;
+margin-top:5px;
 }
 
 </style>
@@ -61,67 +167,86 @@ white-space:pre-wrap;
 
 <body>
 
+<div class="background-glow"></div>
+
 <div class="container">
 
-<h2>JARVIS // SECURE CORE</h2>
+<div class="header">
+<div class="title">JARVIS AI</div>
+<div class="status">SYSTEM ONLINE</div>
+</div>
 
-<textarea id="msg" placeholder="Talk to Jarvis..."></textarea>
+<div class="chat" id="chat">
 
-<button id="send">SEND</button>
+<div class="message bot">
+Hello Sir. JARVIS online and ready.
+</div>
 
-<div id="output">READY...</div>
+</div>
+
+<div class="input-area">
+
+<textarea id="msg" placeholder="Ask Jarvis anything..."></textarea>
+
+<button id="send">
+SEND
+</button>
+
+</div>
 
 </div>
 
 <script>
 
+const chat = document.getElementById("chat");
+
 document.getElementById("send").onclick = async () => {
 
 const msg = document.getElementById("msg").value;
 
-const output = document.getElementById("output");
+if(!msg) return;
 
-output.innerText = "CONTACTING JARVIS...";
+chat.innerHTML += `
+<div class="message user">
+${msg}
+</div>
+`;
 
-try {
+document.getElementById("msg").value = "";
+
+chat.innerHTML += `
+<div class="message bot typing" id="typing">
+JARVIS THINKING...
+</div>
+`;
+
+chat.scrollTop = chat.scrollHeight;
 
 const response = await fetch("/api/chat", {
 
-method: "POST",
+method:"POST",
 
-headers: {
-"Content-Type": "application/json"
+headers:{
+"Content-Type":"application/json"
 },
 
-body: JSON.stringify({
-message: msg
+body:JSON.stringify({
+message:msg
 })
 
 });
 
 const data = await response.json();
 
-console.log(data);
+document.getElementById("typing").remove();
 
-if(data.choices){
+chat.innerHTML += `
+<div class="message bot">
+${data.choices[0].message.content}
+</div>
+`;
 
-output.innerText =
-data.choices[0].message.content;
-
-}
-else{
-
-output.innerText =
-JSON.stringify(data, null, 2);
-
-}
-
-}
-catch(err){
-
-output.innerText = err.message;
-
-}
+chat.scrollTop = chat.scrollHeight;
 
 };
 

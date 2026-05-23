@@ -343,7 +343,7 @@ message:msg
 
 const data = await response.json();
 
-document.getElementById(typingId).remove();
+document.getElementById(typingId)?.remove();
 
 const reply =
 data.choices[0].message.content;
@@ -362,7 +362,7 @@ speak(reply);
 }
 catch(err){
 
-document.getElementById(typingId).remove();
+document.getElementById(typingId)?.remove();
 
 addMessage(
 "Error: " + err.message,
@@ -415,82 +415,134 @@ sendMessage();
 
 });
 
-const SpeechRecognition =
-window.SpeechRecognition ||
-window.webkitSpeechRecognition;
+let mediaRecorder;
 
-if(SpeechRecognition){
+let audioChunks = [];
 
-const recognition =
-new SpeechRecognition();
-
-recognition.lang = "en-US";
-
-recognition.continuous = false;
-
-recognition.interimResults = false;
-
-recognition.maxAlternatives = 1;
-
-let listening = false;
+let isRecording = false;
 
 micBtn.onclick = async () => {
 
-if(listening) return;
+if(isRecording){
 
-listening = true;
+mediaRecorder.stop();
 
-micBtn.innerText = "🎙️";
+micBtn.innerText = "🎤";
+
+isRecording = false;
+
+return;
+
+}
+
+try {
+
+const stream =
+await navigator.mediaDevices.getUserMedia({
+audio:true
+});
 
 new Audio("/beep.mp3").play();
 
-setTimeout(() => {
+mediaRecorder =
+new MediaRecorder(stream);
 
-recognition.start();
+audioChunks = [];
 
-}, 400);
+mediaRecorder.ondataavailable = e => {
+
+audioChunks.push(e.data);
 
 };
 
-recognition.onresult = async (e) => {
+mediaRecorder.onstop = async () => {
 
-const text =
-e.results[0][0].transcript;
+const audioBlob =
+new Blob(audioChunks,{
+type:"audio/webm"
+});
 
-input.value = text;
+const formData =
+new FormData();
 
-micBtn.innerText = "🎤";
+formData.append(
+"file",
+audioBlob,
+"voice.webm"
+);
 
-listening = false;
+chat.innerHTML += `
+<div class="msg bot typing" id="recordingStatus">
+<span></span>
+<span></span>
+<span></span>
+</div>
+`;
+
+chat.scrollTop = chat.scrollHeight;
+
+try {
+
+const response =
+await fetch("/api/transcribe",{
+
+method:"POST",
+
+body:formData
+
+});
+
+const data =
+await response.json();
+
+document
+.getElementById("recordingStatus")
+?.remove();
+
+console.log(data);
+
+if(data.text){
+
+input.value = data.text;
 
 await sendMessage();
 
-};
-
-recognition.onerror = (e) => {
-
-console.log(e);
-
-micBtn.innerText = "🎤";
-
-listening = false;
-
-};
-
-recognition.onend = () => {
-
-micBtn.innerText = "🎤";
-
-listening = false;
-
-};
+}
 
 }
-else{
+catch(err){
 
-micBtn.style.display = "none";
+document
+.getElementById("recordingStatus")
+?.remove();
+
+console.log(err);
+
+addMessage(
+"Voice transcription failed",
+"bot"
+);
 
 }
+
+};
+
+mediaRecorder.start();
+
+isRecording = true;
+
+micBtn.innerText = "⏹️";
+
+}
+catch(err){
+
+console.log(err);
+
+alert(err.message);
+
+}
+
+};
 
 async function speak(text){
 

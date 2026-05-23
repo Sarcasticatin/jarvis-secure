@@ -1,3 +1,6 @@
+import formidable from "formidable";
+import fs from "fs";
+
 export const config = {
   api: {
     bodyParser: false,
@@ -16,42 +19,68 @@ export default async function handler(req, res) {
 
   try {
 
-    const chunks = [];
+    const data =
+    await new Promise((resolve,reject)=>{
 
-    for await (const chunk of req){
+      const form =
+      formidable({});
 
-      chunks.push(chunk);
+      form.parse(req,
+      (err,fields,files)=>{
 
-    }
+        if(err){
+          reject(err);
+          return;
+        }
 
-    const buffer =
-    Buffer.concat(chunks);
+        resolve(files);
+
+      });
+
+    });
+
+    const file =
+    data.file[0];
+
+    const formData =
+    new FormData();
+
+    formData.append(
+      "file",
+      new Blob([
+        fs.readFileSync(
+          file.filepath
+        )
+      ]),
+      "voice.webm"
+    );
+
+    formData.append(
+      "model",
+      "whisper-1"
+    );
 
     const response =
     await fetch(
       "https://api.openai.com/v1/audio/transcriptions",
       {
-
         method:"POST",
 
         headers:{
-          "Authorization":
-          `Bearer ${process.env.OPENAI_API_KEY}`,
-          "Content-Type":
-          req.headers["content-type"]
+          Authorization:
+          `Bearer ${process.env.OPENAI_API_KEY}`
         },
 
-        body:buffer
-
+        body:formData
       }
     );
 
-    const data =
+    const result =
     await response.json();
 
-    console.log(data);
+    console.log(result);
 
-    return res.status(200).json(data);
+    return res.status(200).json(result);
 
   }
   catch(err){

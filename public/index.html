@@ -101,6 +101,11 @@ width:70px;
 background:#333;
 }
 
+.typing{
+opacity:0.7;
+font-style:italic;
+}
+
 </style>
 </head>
 
@@ -195,17 +200,20 @@ message:msg
 const data =
 await response.json();
 
+const reply =
+data.reply || "No response";
+
 addMessage(
-data.reply || "No response",
+reply,
 "bot"
 );
 
-speak(
-data.reply || "No response"
-);
+speak(reply);
 
 }
 catch(err){
+
+console.log(err);
 
 addMessage(
 "Error",
@@ -236,11 +244,130 @@ sendMessage();
 
 });
 
-mic.onclick = ()=>{
+let mediaRecorder;
 
-alert(
-"Voice system upgrade in progress 😄"
+let audioChunks = [];
+
+let isRecording = false;
+
+mic.onclick = async ()=>{
+
+if(isRecording){
+
+mediaRecorder.stop();
+
+mic.innerText = "🎤";
+
+isRecording = false;
+
+return;
+
+}
+
+try{
+
+const stream =
+await navigator.mediaDevices.getUserMedia({
+audio:true
+});
+
+new Audio("/beep.mp3").play();
+
+mediaRecorder =
+new MediaRecorder(stream);
+
+audioChunks = [];
+
+mediaRecorder.ondataavailable =
+e=>{
+
+audioChunks.push(e.data);
+
+};
+
+mediaRecorder.onstop =
+async ()=>{
+
+const audioBlob =
+new Blob(audioChunks,{
+type:"audio/webm"
+});
+
+const formData =
+new FormData();
+
+formData.append(
+"file",
+audioBlob,
+"voice.webm"
 );
+
+addMessage(
+"Transcribing voice...",
+"bot"
+);
+
+try{
+
+const response =
+await fetch(
+"/api/transcribe",
+{
+method:"POST",
+body:formData
+}
+);
+
+const data =
+await response.json();
+
+console.log(data);
+
+if(data.text){
+
+input.value =
+data.text;
+
+sendMessage();
+
+}
+else{
+
+addMessage(
+"Voice transcription failed",
+"bot"
+);
+
+}
+
+}
+catch(err){
+
+console.log(err);
+
+addMessage(
+"Voice failed",
+"bot"
+);
+
+}
+
+};
+
+mediaRecorder.start();
+
+isRecording = true;
+
+mic.innerText = "⏹️";
+
+}
+catch(err){
+
+console.log(err);
+
+alert(err.message);
+
+}
 
 };
 
@@ -254,6 +381,12 @@ text
 );
 
 speech.lang = "en-US";
+
+speech.rate = 1;
+
+speech.pitch = 1;
+
+speech.volume = 1;
 
 window.speechSynthesis.speak(
 speech

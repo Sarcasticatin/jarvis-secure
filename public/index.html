@@ -406,7 +406,7 @@ recognition.lang = "en-US";
 
 micBtn.onclick = () => {
 
-alert("MIC CLICKED");
+new Audio("/beep.mp3").play();
 
 recognition.start();
 

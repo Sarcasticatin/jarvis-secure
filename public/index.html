@@ -345,7 +345,7 @@ type: "bot"
 saveMemory();
 
 typeWriter(reply);
-
+speak(reply);
 }
 catch(err){
 
@@ -435,5 +435,22 @@ sendMessage();
 }
 
 });
+function speak(text){
 
+const speech =
+new SpeechSynthesisUtterance(text);
+
+speech.lang = "en-US";
+
+speech.rate = 1;
+
+speech.pitch = 1;
+
+speech.volume = 1;
+
+window.speechSynthesis.cancel();
+
+window.speechSynthesis.speak(speech);
+
+}
 </script>

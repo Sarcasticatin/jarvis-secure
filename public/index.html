@@ -346,7 +346,9 @@ const data = await response.json();
 document.getElementById(typingId)?.remove();
 
 const reply =
-data.choices[0].message.content;
+const reply =
+data?.choices?.[0]?.message?.content ||
+"Sorry, no response";
 
 conversation.push({
 text: reply,

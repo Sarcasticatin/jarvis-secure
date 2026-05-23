@@ -25,6 +25,7 @@ height:100vh;
 display:flex;
 justify-content:center;
 align-items:center;
+overflow:hidden;
 }
 
 .app{
@@ -51,7 +52,7 @@ font-weight:600;
 
 .status{
 font-size:14px;
-color:#999;
+color:#00ff88;
 }
 
 .chat{
@@ -61,6 +62,7 @@ padding:30px;
 display:flex;
 flex-direction:column;
 gap:20px;
+scroll-behavior:smooth;
 }
 
 .msg{
@@ -70,6 +72,7 @@ border-radius:18px;
 line-height:1.6;
 font-size:15px;
 animation:fade 0.2s ease;
+word-wrap:break-word;
 }
 
 .bot{
@@ -116,9 +119,7 @@ height:60px;
 font-family:'Inter',sans-serif;
 }
 
-
 button{
-width:120px;
 border:none;
 border-radius:16px;
 background:#2563eb;
@@ -129,14 +130,20 @@ cursor:pointer;
 transition:0.2s;
 }
 
+#send{
+width:120px;
+}
+
 #mic{
 width:70px;
 background:#1e293b;
+font-size:22px;
 }
 
 #mic:hover{
 background:#334155;
 }
+
 button:hover{
 opacity:0.9;
 transform:translateY(-1px);
@@ -177,13 +184,14 @@ opacity:1;
 }
 
 }
+
 @media(max-width:700px){
 
 .msg{
 max-width:90%;
 }
 
-button{
+#send{
 width:90px;
 }
 
@@ -204,7 +212,7 @@ Jarvis AI
 </div>
 
 <div class="status">
-Online
+ONLINE
 </div>
 
 </div>
@@ -212,7 +220,7 @@ Online
 <div class="chat" id="chat">
 
 <div class="msg bot">
-Hello 👋
+Hello 👋<br>
 How can I help you today?
 </div>
 
@@ -232,6 +240,7 @@ placeholder="Message Jarvis..."
 <button id="send">
 Send
 </button>
+
 </div>
 
 </div>
@@ -243,6 +252,8 @@ const chat = document.getElementById("chat");
 const input = document.getElementById("msg");
 
 const sendBtn = document.getElementById("send");
+
+const micBtn = document.getElementById("mic");
 
 let conversation = JSON.parse(
 localStorage.getItem("jarvis_memory")
@@ -306,9 +317,9 @@ const typingId =
 
 chat.innerHTML += `
 <div class="msg bot typing" id="${typingId}">
-<span>.</span>
-<span>.</span>
-<span>.</span>
+<span></span>
+<span></span>
+<span></span>
 </div>
 `;
 
@@ -345,7 +356,9 @@ type: "bot"
 saveMemory();
 
 typeWriter(reply);
+
 speak(reply);
+
 }
 catch(err){
 
@@ -389,9 +402,18 @@ clearInterval(interval);
 }
 
 sendBtn.onclick = sendMessage;
-const micBtn = document.getElementById("mic");
 
-alert("MIC JS LOADED");
+input.addEventListener("keydown", e => {
+
+if(e.key === "Enter" && !e.shiftKey){
+
+e.preventDefault();
+
+sendMessage();
+
+}
+
+});
 
 const SpeechRecognition =
 window.SpeechRecognition ||
@@ -404,11 +426,25 @@ new SpeechRecognition();
 
 recognition.lang = "en-US";
 
+recognition.continuous = false;
+
+recognition.interimResults = false;
+
+recognition.maxAlternatives = 1;
+
 micBtn.onclick = () => {
+
+window.speechSynthesis.cancel();
 
 new Audio("/beep.mp3").play();
 
+micBtn.innerText = "🎙️";
+
+setTimeout(() => {
+
 recognition.start();
+
+}, 300);
 
 };
 
@@ -419,23 +455,36 @@ e.results[0][0].transcript;
 
 input.value = text;
 
+micBtn.innerText = "🎤";
+
 sendMessage();
 
 };
 
+recognition.onerror = e => {
+
+console.log(e);
+
+micBtn.innerText = "🎤";
+
+};
+
+recognition.onend = () => {
+
+micBtn.innerText = "🎤";
+
+};
+
 }
-input.addEventListener("keydown", e => {
+else{
 
-if(e.key === "Enter" && !e.shiftKey){
-
-e.preventDefault();
-
-sendMessage();
+micBtn.style.display = "none";
 
 }
 
-});
 function speak(text){
+
+window.speechSynthesis.cancel();
 
 const speech =
 new SpeechSynthesisUtterance(text);
@@ -448,9 +497,11 @@ speech.pitch = 1;
 
 speech.volume = 1;
 
-window.speechSynthesis.cancel();
-
 window.speechSynthesis.speak(speech);
 
 }
+
 </script>
+
+</body>
+</html>

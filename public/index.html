@@ -198,25 +198,75 @@ Send
 
 const chat = document.getElementById("chat");
 
-document.getElementById("send").onclick = async () => {
-
 const input = document.getElementById("msg");
+
+const sendBtn = document.getElementById("send");
+
+let conversation = JSON.parse(
+localStorage.getItem("jarvis_memory")
+) || [];
+
+function saveMemory(){
+
+localStorage.setItem(
+"jarvis_memory",
+JSON.stringify(conversation)
+);
+
+}
+
+function addMessage(text, type){
+
+chat.innerHTML += `
+<div class="msg ${type}">
+${text}
+</div>
+`;
+
+chat.scrollTop = chat.scrollHeight;
+
+}
+
+function renderMemory(){
+
+conversation.forEach(m => {
+
+addMessage(
+m.text,
+m.type
+);
+
+});
+
+}
+
+renderMemory();
+
+async function sendMessage(){
 
 const msg = input.value.trim();
 
 if(!msg) return;
 
-chat.innerHTML += `
-<div class="msg user">
-${msg}
-</div>
-`;
+conversation.push({
+text: msg,
+type: "user"
+});
+
+saveMemory();
+
+addMessage(msg, "user");
 
 input.value = "";
 
+const typingId =
+"typing-" + Date.now();
+
 chat.innerHTML += `
-<div class="msg bot typing" id="typing">
-Jarvis is thinking...
+<div class="msg bot typing" id="${typingId}">
+<span>.</span>
+<span>.</span>
+<span>.</span>
 </div>
 `;
 
@@ -240,32 +290,74 @@ message:msg
 
 const data = await response.json();
 
-document.getElementById("typing").remove();
+document.getElementById(typingId).remove();
 
-chat.innerHTML += `
-<div class="msg bot">
-${data.choices[0].message.content}
-</div>
-`;
+const reply =
+data.choices[0].message.content;
 
-chat.scrollTop = chat.scrollHeight;
+conversation.push({
+text: reply,
+type: "bot"
+});
+
+saveMemory();
+
+typeWriter(reply);
 
 }
 catch(err){
 
-document.getElementById("typing").remove();
+document.getElementById(typingId).remove();
 
-chat.innerHTML += `
-<div class="msg bot">
-Error: ${err.message}
-</div>
-`;
+addMessage(
+"Error: " + err.message,
+"bot"
+);
 
 }
 
-};
+}
+
+function typeWriter(text){
+
+const div = document.createElement("div");
+
+div.className = "msg bot";
+
+chat.appendChild(div);
+
+let i = 0;
+
+const interval = setInterval(() => {
+
+div.innerHTML += text.charAt(i);
+
+chat.scrollTop = chat.scrollHeight;
+
+i++;
+
+if(i >= text.length){
+
+clearInterval(interval);
+
+}
+
+}, 12);
+
+}
+
+sendBtn.onclick = sendMessage;
+
+input.addEventListener("keydown", e => {
+
+if(e.key === "Enter" && !e.shiftKey){
+
+e.preventDefault();
+
+sendMessage();
+
+}
+
+});
 
 </script>
-
-</body>
-</html>

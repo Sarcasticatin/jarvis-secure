@@ -22,8 +22,7 @@ box-sizing:border-box;
 
 body{
 font-family:'Inter',sans-serif;
-height:100vh;
-overflow:hidden;
+min-height:100svh;
 background:
 radial-gradient(circle at top,
 #1e293b 0%,
@@ -33,28 +32,31 @@ color:white;
 display:flex;
 justify-content:center;
 align-items:center;
+overflow:hidden;
 }
 
 .app{
 width:100%;
 max-width:1100px;
-height:100vh;
+height:100svh;
 display:flex;
 flex-direction:column;
-backdrop-filter:blur(20px);
 background:rgba(15,23,42,0.75);
+backdrop-filter:blur(20px);
 border-left:1px solid rgba(255,255,255,0.05);
 border-right:1px solid rgba(255,255,255,0.05);
+overflow:hidden;
 }
 
 .top{
-height:80px;
-padding:0 28px;
+height:75px;
+padding:0 22px;
 display:flex;
 align-items:center;
 justify-content:space-between;
 border-bottom:1px solid rgba(255,255,255,0.06);
 backdrop-filter:blur(20px);
+flex-shrink:0;
 }
 
 .top h2{
@@ -63,15 +65,15 @@ font-weight:700;
 letter-spacing:-0.5px;
 }
 
-.top div{
-font-size:14px;
+.status{
+font-size:13px;
 color:#94a3b8;
 }
 
 .chat{
 flex:1;
 overflow-y:auto;
-padding:40px 22px;
+padding:28px 18px 120px;
 display:flex;
 flex-direction:column;
 gap:18px;
@@ -79,7 +81,7 @@ scroll-behavior:smooth;
 }
 
 .chat::-webkit-scrollbar{
-width:6px;
+width:5px;
 }
 
 .chat::-webkit-scrollbar-thumb{
@@ -88,16 +90,16 @@ border-radius:20px;
 }
 
 .msg{
-max-width:78%;
+max-width:82%;
 padding:16px 18px;
-border-radius:22px;
+border-radius:24px;
 font-size:15px;
 line-height:1.7;
 animation:fadeUp 0.25s ease;
 white-space:pre-wrap;
 word-wrap:break-word;
 box-shadow:
-0 10px 30px rgba(0,0,0,0.2);
+0 10px 30px rgba(0,0,0,0.25);
 }
 
 .bot{
@@ -108,7 +110,8 @@ backdrop-filter:blur(10px);
 }
 
 .user{
-background:linear-gradient(
+background:
+linear-gradient(
 135deg,
 #2563eb,
 #3b82f6
@@ -117,24 +120,27 @@ align-self:flex-end;
 }
 
 .bottom{
-padding:20px;
+position:sticky;
+bottom:0;
+padding:14px;
 display:flex;
-gap:14px;
+gap:12px;
 align-items:flex-end;
-background:rgba(2,6,23,0.7);
-border-top:1px solid rgba(255,255,255,0.06);
+background:rgba(2,6,23,0.88);
 backdrop-filter:blur(20px);
+border-top:1px solid rgba(255,255,255,0.06);
+flex-shrink:0;
 }
 
 textarea{
 flex:1;
-min-height:60px;
+min-height:58px;
 max-height:180px;
 resize:none;
 border:none;
 outline:none;
 padding:18px;
-border-radius:20px;
+border-radius:22px;
 background:rgba(30,41,59,0.7);
 color:white;
 font-size:15px;
@@ -149,9 +155,9 @@ color:#64748b;
 }
 
 button{
-height:60px;
+height:58px;
 border:none;
-border-radius:18px;
+border-radius:20px;
 padding:0 24px;
 font-size:15px;
 font-weight:600;
@@ -166,17 +172,19 @@ opacity:0.92;
 }
 
 #send{
-background:linear-gradient(
+background:
+linear-gradient(
 135deg,
 #2563eb,
 #3b82f6
 );
+min-width:95px;
 }
 
 #mic{
-width:60px;
+width:58px;
 background:rgba(30,41,59,0.9);
-font-size:22px;
+font-size:20px;
 }
 
 .typing{
@@ -204,21 +212,40 @@ scale(1);
 
 @media(max-width:700px){
 
+.top{
+padding:0 16px;
+}
+
+.top h2{
+font-size:20px;
+}
+
+.chat{
+padding:22px 14px 110px;
+}
+
 .msg{
 max-width:92%;
 font-size:14px;
+padding:14px 16px;
 }
 
 .bottom{
-padding:14px;
+padding:12px;
+gap:10px;
 }
 
 textarea{
 font-size:14px;
+padding:16px;
 }
 
 button{
 height:54px;
+}
+
+#send{
+min-width:82px;
 }
 
 }
@@ -232,13 +259,16 @@ height:54px;
 
 <div class="top">
 <h2>Jarvis AI</h2>
-<div>ONLINE</div>
+
+<div class="status">
+ONLINE
+</div>
 </div>
 
 <div class="chat" id="chat">
 
 <div class="msg bot">
-Hello 👋
+Hello 👋  
 How can I help you today?
 </div>
 
@@ -251,9 +281,13 @@ id="msg"
 placeholder="Message Jarvis..."
 ></textarea>
 
-<button id="mic">🎤</button>
+<button id="mic">
+🎤
+</button>
 
-<button id="send">Send</button>
+<button id="send">
+Send
+</button>
 
 </div>
 
@@ -337,7 +371,7 @@ catch(err){
 console.log(err);
 
 addMessage(
-"Error",
+"Something went wrong.",
 "bot"
 );
 

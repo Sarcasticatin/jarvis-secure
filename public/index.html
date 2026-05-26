@@ -43,8 +43,6 @@ color:white;
 
 }
 
-/* BACKGROUND */
-
 body{
 
 background:
@@ -68,8 +66,6 @@ linear-gradient(
 );
 
 }
-
-/* GLOW */
 
 body::before{
 
@@ -157,8 +153,6 @@ transform:translate(0,0);
 
 }
 
-/* APP */
-
 .app{
 
 height:100dvh;
@@ -176,8 +170,6 @@ rgba(2,6,23,0.94)
 backdrop-filter:blur(20px);
 
 }
-
-/* TOPBAR */
 
 .top{
 
@@ -251,8 +243,6 @@ opacity:0.5;
 
 }
 
-/* CHAT */
-
 .chat{
 
 flex:1;
@@ -283,8 +273,6 @@ background:#334155;
 border-radius:10px;
 
 }
-
-/* MESSAGE */
 
 .msg{
 
@@ -361,8 +349,6 @@ scale(1);
 
 }
 
-/* TYPING */
-
 .typing{
 
 display:flex;
@@ -410,8 +396,6 @@ opacity:1;
 
 }
 
-/* INPUT AREA */
-
 .bottom{
 
 position:sticky;
@@ -440,8 +424,6 @@ border-top:
 1px solid rgba(255,255,255,0.05);
 
 }
-
-/* TEXTAREA */
 
 textarea{
 
@@ -476,16 +458,11 @@ line-height:1.5;
 border:
 1px solid rgba(255,255,255,0.05);
 
-box-shadow:
-inset 0 1px 0 rgba(255,255,255,0.03);
-
 }
 
 textarea::placeholder{
 color:#64748b;
 }
-
-/* BUTTONS */
 
 button{
 
@@ -554,8 +531,6 @@ box-shadow:
 0 12px 30px rgba(37,99,235,0.4);
 
 }
-
-/* MOBILE */
 
 @media(max-width:700px){
 
@@ -663,7 +638,7 @@ document.getElementById("send");
 const mic =
 document.getElementById("mic");
 
-/* ADD MESSAGE */
+/* MESSAGE */
 
 function addMessage(text,type){
 
@@ -682,7 +657,7 @@ scrollBottom();
 
 }
 
-/* SMART SCROLL */
+/* SCROLL */
 
 function scrollBottom(){
 
@@ -700,16 +675,17 @@ behavior:"smooth"
 
 }
 
-/* =========================
-   JARVIS ACTION ENGINE
-========================= */
+/* ACTION ENGINE */
 
 function handleCommands(msg){
 
 const text =
-msg.toLowerCase();
+msg.toLowerCase().trim();
 
-/* APPS */
+const commands =
+text.split(" and ");
+
+let actionDone = false;
 
 const apps = {
 
@@ -733,11 +709,15 @@ chatgpt:"https://chat.openai.com"
 
 };
 
+commands.forEach(cmd=>{
+
+cmd = cmd.trim();
+
+/* OPEN APPS */
+
 for(const app in apps){
 
-if(
-text.includes("open " + app)
-){
+if(cmd === "open " + app){
 
 addMessage(
 "Opening " + app + "...",
@@ -761,21 +741,73 @@ apps[app];
 
 }
 
-return true;
+actionDone = true;
 
 }
 
 }
 
-/* YOUTUBE SEARCH */
+/* PLAY */
 
 if(
-text.includes("search youtube for")
+cmd.startsWith("play ")
+){
+
+const song =
+cmd.replace(
+"play ",
+""
+).trim();
+
+window.open(
+`https://open.spotify.com/search/${encodeURIComponent(song)}`,
+"_blank"
+);
+
+addMessage(
+`Playing "${song}"`,
+"bot"
+);
+
+actionDone = true;
+
+}
+
+/* WATCH */
+
+if(
+cmd.startsWith("watch ")
+){
+
+const vid =
+cmd.replace(
+"watch ",
+""
+).trim();
+
+window.open(
+`https://www.youtube.com/results?search_query=${encodeURIComponent(vid)}`,
+"_blank"
+);
+
+addMessage(
+`Opening "${vid}" on YouTube`,
+"bot"
+);
+
+actionDone = true;
+
+}
+
+/* SEARCH YOUTUBE */
+
+if(
+cmd.startsWith("search youtube for ")
 ){
 
 const query =
-text.replace(
-"search youtube for",
+cmd.replace(
+"search youtube for ",
 ""
 ).trim();
 
@@ -789,19 +821,19 @@ addMessage(
 "bot"
 );
 
-return true;
+actionDone = true;
 
 }
 
-/* GOOGLE SEARCH */
+/* SEARCH GOOGLE */
 
 if(
-text.includes("search google for")
+cmd.startsWith("search google for ")
 ){
 
 const query =
-text.replace(
-"search google for",
+cmd.replace(
+"search google for ",
 ""
 ).trim();
 
@@ -815,19 +847,19 @@ addMessage(
 "bot"
 );
 
-return true;
+actionDone = true;
 
 }
 
 /* MAPS */
 
 if(
-text.includes("navigate to")
+cmd.startsWith("navigate to ")
 ){
 
 const place =
-text.replace(
-"navigate to",
+cmd.replace(
+"navigate to ",
 ""
 ).trim();
 
@@ -841,14 +873,14 @@ addMessage(
 "bot"
 );
 
-return true;
+actionDone = true;
 
 }
 
-/* SHARE SHEET */
+/* SHARE */
 
 if(
-text.includes("share this")
+cmd === "share this"
 ){
 
 navigator.share({
@@ -866,114 +898,52 @@ addMessage(
 "bot"
 );
 
-return true;
+actionDone = true;
 
 }
 
 /* WHATSAPP MESSAGE */
 
 if(
-text.includes("message on whatsapp")
+cmd.startsWith("say ")
 ){
 
-const query =
-text.replace(
-"message on whatsapp",
+const message =
+cmd.replace(
+"say ",
 ""
 ).trim();
 
 window.open(
-`https://wa.me/?text=${encodeURIComponent(query)}`,
+`https://wa.me/?text=${encodeURIComponent(message)}`,
 "_blank"
 );
 
 addMessage(
-"Opening WhatsApp...",
+"Preparing WhatsApp message...",
 "bot"
 );
 
-return true;
-
-}
-
-/* TELEGRAM CHAT */
-
-if(
-text.includes("open telegram chat")
-){
-
-window.location =
-"tg://";
-
-addMessage(
-"Opening Telegram...",
-"bot"
-);
-
-return true;
-
-}
-
-/* PLAY MUSIC */
-
-if(
-text.includes("play ")
-){
-
-const song =
-text.replace(
-"play ",
-""
-).trim();
-
-window.open(
-`https://open.spotify.com/search/${encodeURIComponent(song)}`,
-"_blank"
-);
-
-addMessage(
-`Playing "${song}"`,
-"bot"
-);
-
-return true;
-
-}
-
-/* WATCH VIDEO */
-
-if(
-text.includes("watch ")
-){
-
-const vid =
-text.replace(
-"watch ",
-""
-).trim();
-
-window.open(
-`https://www.youtube.com/results?search_query=${encodeURIComponent(vid)}`,
-"_blank"
-);
-
-addMessage(
-`Opening "${vid}" on YouTube`,
-"bot"
-);
-
-return true;
+actionDone = true;
 
 }
 
 /* DYNAMIC OPEN */
 
 if(
-text.startsWith("open ")
+cmd.startsWith("open ") &&
+!cmd.includes("youtube") &&
+!cmd.includes("instagram") &&
+!cmd.includes("spotify") &&
+!cmd.includes("telegram") &&
+!cmd.includes("whatsapp") &&
+!cmd.includes("twitter") &&
+!cmd.includes("google") &&
+!cmd.includes("chatgpt")
 ){
 
 const site =
-text.replace(
+cmd.replace(
 "open ",
 ""
 ).trim();
@@ -988,15 +958,17 @@ addMessage(
 "bot"
 );
 
-return true;
+actionDone = true;
 
 }
 
-return false;
+});
+
+return actionDone;
 
 }
 
-/* SEND MESSAGE */
+/* SEND */
 
 async function sendMessage(){
 
@@ -1005,7 +977,7 @@ input.value.trim();
 
 if(!msg) return;
 
-/* COMMAND CHECK */
+send.disabled = true;
 
 const action =
 handleCommands(msg);
@@ -1013,6 +985,11 @@ handleCommands(msg);
 if(action){
 
 input.value = "";
+
+input.style.height =
+"58px";
+
+send.disabled = false;
 
 return;
 
@@ -1098,15 +1075,7 @@ setInterval(()=>{
 botDiv.innerHTML +=
 reply.charAt(i);
 
-if(
-chat.scrollTop +
-chat.clientHeight >=
-chat.scrollHeight - 120
-){
-
 scrollBottom();
-
-}
 
 i++;
 
@@ -1115,6 +1084,8 @@ if(i >= reply.length){
 clearInterval(stream);
 
 speak(reply);
+
+send.disabled = false;
 
 }
 
@@ -1131,6 +1102,8 @@ addMessage(
 );
 
 console.log(err);
+
+send.disabled = false;
 
 }
 
@@ -1160,7 +1133,7 @@ sendMessage();
 
 });
 
-/* AUTO RESIZE */
+/* AUTO HEIGHT */
 
 input.addEventListener(
 "input",

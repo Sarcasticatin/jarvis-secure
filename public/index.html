@@ -604,8 +604,6 @@ border-radius:18px;
 
 <div class="app">
 
-<!-- TOPBAR -->
-
 <div class="top">
 
 <div class="logo">
@@ -622,8 +620,6 @@ ONLINE
 
 </div>
 
-<!-- CHAT -->
-
 <div class="chat"
 id="chat">
 
@@ -633,8 +629,6 @@ How can I help you today?
 </div>
 
 </div>
-
-<!-- INPUT -->
 
 <div class="bottom">
 
@@ -706,6 +700,302 @@ behavior:"smooth"
 
 }
 
+/* =========================
+   JARVIS ACTION ENGINE
+========================= */
+
+function handleCommands(msg){
+
+const text =
+msg.toLowerCase();
+
+/* APPS */
+
+const apps = {
+
+youtube:"youtube://",
+
+instagram:"instagram://",
+
+spotify:"spotify://",
+
+telegram:"tg://",
+
+whatsapp:"whatsapp://",
+
+twitter:"twitter://",
+
+x:"twitter://",
+
+google:"https://google.com",
+
+chatgpt:"https://chat.openai.com"
+
+};
+
+for(const app in apps){
+
+if(
+text.includes("open " + app)
+){
+
+addMessage(
+"Opening " + app + "...",
+"bot"
+);
+
+if(
+apps[app].startsWith("http")
+){
+
+window.open(
+apps[app],
+"_blank"
+);
+
+}
+else{
+
+window.location =
+apps[app];
+
+}
+
+return true;
+
+}
+
+}
+
+/* YOUTUBE SEARCH */
+
+if(
+text.includes("search youtube for")
+){
+
+const query =
+text.replace(
+"search youtube for",
+""
+).trim();
+
+window.open(
+`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+"_blank"
+);
+
+addMessage(
+`Searching YouTube for "${query}"`,
+"bot"
+);
+
+return true;
+
+}
+
+/* GOOGLE SEARCH */
+
+if(
+text.includes("search google for")
+){
+
+const query =
+text.replace(
+"search google for",
+""
+).trim();
+
+window.open(
+`https://www.google.com/search?q=${encodeURIComponent(query)}`,
+"_blank"
+);
+
+addMessage(
+`Searching Google for "${query}"`,
+"bot"
+);
+
+return true;
+
+}
+
+/* MAPS */
+
+if(
+text.includes("navigate to")
+){
+
+const place =
+text.replace(
+"navigate to",
+""
+).trim();
+
+window.open(
+`https://maps.apple.com/?q=${encodeURIComponent(place)}`,
+"_blank"
+);
+
+addMessage(
+`Opening maps for "${place}"`,
+"bot"
+);
+
+return true;
+
+}
+
+/* SHARE SHEET */
+
+if(
+text.includes("share this")
+){
+
+navigator.share({
+
+title:"Jarvis AI",
+
+text:"Shared from Jarvis AI",
+
+url:window.location.href
+
+});
+
+addMessage(
+"Opening share sheet...",
+"bot"
+);
+
+return true;
+
+}
+
+/* WHATSAPP MESSAGE */
+
+if(
+text.includes("message on whatsapp")
+){
+
+const query =
+text.replace(
+"message on whatsapp",
+""
+).trim();
+
+window.open(
+`https://wa.me/?text=${encodeURIComponent(query)}`,
+"_blank"
+);
+
+addMessage(
+"Opening WhatsApp...",
+"bot"
+);
+
+return true;
+
+}
+
+/* TELEGRAM CHAT */
+
+if(
+text.includes("open telegram chat")
+){
+
+window.location =
+"tg://";
+
+addMessage(
+"Opening Telegram...",
+"bot"
+);
+
+return true;
+
+}
+
+/* PLAY MUSIC */
+
+if(
+text.includes("play ")
+){
+
+const song =
+text.replace(
+"play ",
+""
+).trim();
+
+window.open(
+`https://open.spotify.com/search/${encodeURIComponent(song)}`,
+"_blank"
+);
+
+addMessage(
+`Playing "${song}"`,
+"bot"
+);
+
+return true;
+
+}
+
+/* WATCH VIDEO */
+
+if(
+text.includes("watch ")
+){
+
+const vid =
+text.replace(
+"watch ",
+""
+).trim();
+
+window.open(
+`https://www.youtube.com/results?search_query=${encodeURIComponent(vid)}`,
+"_blank"
+);
+
+addMessage(
+`Opening "${vid}" on YouTube`,
+"bot"
+);
+
+return true;
+
+}
+
+/* DYNAMIC OPEN */
+
+if(
+text.startsWith("open ")
+){
+
+const site =
+text.replace(
+"open ",
+""
+).trim();
+
+window.open(
+`https://${site}.com`,
+"_blank"
+);
+
+addMessage(
+`Trying to open ${site}...`,
+"bot"
+);
+
+return true;
+
+}
+
+return false;
+
+}
+
 /* SEND MESSAGE */
 
 async function sendMessage(){
@@ -714,6 +1004,19 @@ const msg =
 input.value.trim();
 
 if(!msg) return;
+
+/* COMMAND CHECK */
+
+const action =
+handleCommands(msg);
+
+if(action){
+
+input.value = "";
+
+return;
+
+}
 
 addMessage(
 msg,

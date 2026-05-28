@@ -1352,7 +1352,11 @@ if(i >= reply.length){
 
 clearInterval(stream);
 
+setTimeout(()=>{
+
 speak(reply);
+
+},300);
 
 send.disabled = false;
 

@@ -1472,27 +1472,18 @@ orb.classList.remove(
 };
 
 recognition.onerror = (event)=>{
-
-
-}else{
-
-mic.onclick = ()=>{
-
-alert(
-"Voice recognition not supported"
-);
-
-};
-
-}
-
 console.log(event.error);
-
 orb.classList.remove(
 "orb-speaking"
 );
-
 };
+}else{
+mic.onclick = ()=>{
+alert(
+"Voice recognition not supported"
+);
+};
+}
 
 /* SPEAK */
 /* =========================

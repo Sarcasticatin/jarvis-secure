@@ -1353,60 +1353,7 @@ if(i >= reply.length){
 clearInterval(stream);
 
 setTimeout(()=>{
-
-function speak(text){
-window.speechSynthesis.cancel();
-const orb =
-document.getElementById("orb");
-const speech =
-new SpeechSynthesisUtterance(text);
-speech.lang = "en-IN";
-speech.rate = 0.9;
-speech.pitch = 1;
-speech.volume = 1;
-function setVoice(){
-const voices =
-window.speechSynthesis.getVoices();
-speech.voice =
-voices.find(v =>
-v.lang === "en-IN"
-)
-||
-voices.find(v =>
-v.lang === "hi-IN"
-)
-||
-voices.find(v =>
-v.name.includes("Samantha")
-)
-||
-voices[0];
-window.speechSynthesis.speak(
-speech
-);
-}
-if(
-window.speechSynthesis.getVoices().length === 0
-){
-window.speechSynthesis.onvoiceschanged =
-setVoice;
-}else{
-setVoice();
-}
-speech.onstart = ()=>{
-waveActive = true;
-orb.classList.add(
-"orb-speaking"
-);
-};
-speech.onend = ()=>{
-waveActive = false;
-orb.classList.remove(
-"orb-speaking"
-);
-};
-}
-
+speak(reply);
 },300);
 
 send.disabled = false;

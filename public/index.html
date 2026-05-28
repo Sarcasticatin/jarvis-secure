@@ -1288,6 +1288,43 @@ function speak(text){
 
 window.speechSynthesis.cancel();
 
+const orb =
+document.getElementById("orb");
+
+orb.classList.add(
+"orb-speaking"
+);
+
+const speech =
+new SpeechSynthesisUtterance(
+text
+);
+
+speech.lang =
+"en-US";
+
+speech.rate = 1;
+
+speech.pitch = 1;
+
+speech.volume = 1;
+
+speech.onend = ()=>{
+
+orb.classList.remove(
+"orb-speaking"
+);
+
+};
+
+window.speechSynthesis.speak(
+speech
+);
+
+}
+
+window.speechSynthesis.cancel();
+
 const speech =
 new SpeechSynthesisUtterance(
 text

@@ -1640,7 +1640,44 @@ document.getElementById("orb");
 const speech =
 new SpeechSynthesisUtterance(text);
 
-speech.lang = "en-US";
+speech.lang = "hi-IN";
+
+speech.rate = 0.92;
+
+speech.pitch = 1.05;
+
+speech.volume = 1;
+
+const voices =
+window.speechSynthesis.getVoices();
+
+speech.voice =
+
+voices.find(v =>
+v.name.includes("Samantha")
+)
+
+||
+
+voices.find(v =>
+v.name.includes("Karen")
+)
+
+||
+
+voices.find(v =>
+v.lang.includes("hi-IN")
+)
+
+||
+
+voices.find(v =>
+v.lang.includes("en-IN")
+)
+
+||
+
+voices[0];
 
 speech.rate = 0.95;
 

@@ -1329,6 +1329,8 @@ canvas.width,
 canvas.height
 );
 
+/* WAVE 1 */
+
 ctx.beginPath();
 
 for(let i=0;i<200;i++){
@@ -1338,8 +1340,8 @@ const x = i;
 const y =
 100 +
 Math.sin(
-(i * 0.08) +
-(Date.now()*0.01)
+(i * 0.06) +
+(Date.now()*0.008)
 ) *
 (
 waveActive ? 35 : 10
@@ -1358,7 +1360,7 @@ ctx.lineTo(x,y);
 }
 
 ctx.strokeStyle =
-"#93c5fd";
+"rgba(147,197,253,1)";
 
 ctx.lineWidth = 6;
 
@@ -1366,6 +1368,80 @@ ctx.shadowBlur = 35;
 
 ctx.shadowColor =
 "#60a5fa";
+
+ctx.stroke();
+
+/* WAVE 2 */
+
+ctx.beginPath();
+
+for(let i=0;i<200;i++){
+
+const x = i;
+
+const y =
+100 +
+Math.cos(
+(i * 0.05) +
+(Date.now()*0.006)
+) *
+(
+waveActive ? 22 : 6
+);
+
+if(i===0){
+
+ctx.moveTo(x,y);
+
+}else{
+
+ctx.lineTo(x,y);
+
+}
+
+}
+
+ctx.strokeStyle =
+"rgba(96,165,250,0.6)";
+
+ctx.lineWidth = 3;
+
+ctx.stroke();
+
+/* WAVE 3 */
+
+ctx.beginPath();
+
+for(let i=0;i<200;i++){
+
+const x = i;
+
+const y =
+100 +
+Math.sin(
+(i * 0.04) +
+(Date.now()*0.004)
+) *
+(
+waveActive ? 14 : 4
+);
+
+if(i===0){
+
+ctx.moveTo(x,y);
+
+}else{
+
+ctx.lineTo(x,y);
+
+}
+
+}
+
+ctx.strokeStyle =
+"rgba(255,255,255,0.35)";
+
+ctx.lineWidth = 2;
 
 ctx.stroke();
 

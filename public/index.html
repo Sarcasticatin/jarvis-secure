@@ -1616,13 +1616,10 @@ v.lang === "hi-IN"
 )
 ||
 voices.find(v =>
-v.name.includes("Samantha")
-)
-||
-voices[0];
+v.lang.includes("en-IN"))
 ||
 voices.find(v =>
-v.lang.includes("en-IN")
+v.name.includes("Samantha")
 )
 ||
 voices[0];

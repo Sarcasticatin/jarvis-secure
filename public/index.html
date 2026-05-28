@@ -1303,7 +1303,79 @@ addMessage(
 };
 
 /* SPEAK */
+/* =========================
+WAVE VISUALIZER
+========================= */
 
+const canvas =
+document.getElementById(
+"waveCanvas"
+);
+
+const ctx =
+canvas.getContext("2d");
+
+canvas.width = 200;
+canvas.height = 200;
+
+let waveActive = false;
+
+function drawWave(){
+
+ctx.clearRect(
+0,
+0,
+canvas.width,
+canvas.height
+);
+
+ctx.beginPath();
+
+for(let i=0;i<200;i++){
+
+const x = i;
+
+const y =
+100 +
+Math.sin(
+(i * 0.08) +
+(Date.now()*0.01)
+) *
+(
+waveActive ? 18 : 5
+);
+
+if(i===0){
+
+ctx.moveTo(x,y);
+
+}else{
+
+ctx.lineTo(x,y);
+
+}
+
+}
+
+ctx.strokeStyle =
+"#93c5fd";
+
+ctx.lineWidth = 4;
+
+ctx.shadowBlur = 20;
+
+ctx.shadowColor =
+"#60a5fa";
+
+ctx.stroke();
+
+requestAnimationFrame(
+drawWave
+);
+
+}
+
+drawWave();
 function speak(text){
 
 window.speechSynthesis.cancel();

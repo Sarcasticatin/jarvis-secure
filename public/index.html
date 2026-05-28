@@ -1422,9 +1422,14 @@ input.scrollHeight + "px";
 
 /* MIC */
 
+const orb =
+document.getElementById("orb");
+
 const SpeechRecognition =
 window.SpeechRecognition ||
 window.webkitSpeechRecognition;
+
+if(SpeechRecognition){
 
 const recognition =
 new SpeechRecognition();
@@ -1436,9 +1441,9 @@ recognition.continuous = false;
 recognition.interimResults = false;
 
 mic.onclick = ()=>{
-window.speechSynthesis.speak(
-new SpeechSynthesisUtterance(" ")
-);
+
+window.speechSynthesis.resume();
+
 orb.classList.add(
 "orb-speaking"
 );
@@ -1463,6 +1468,30 @@ recognition.onend = ()=>{
 orb.classList.remove(
 "orb-speaking"
 );
+
+};
+
+recognition.onerror = (event)=>{
+
+console.log(event.error);
+
+orb.classList.remove(
+"orb-speaking"
+);
+
+};
+
+}else{
+
+mic.onclick = ()=>{
+
+alert(
+"Voice recognition not supported"
+);
+
+};
+
+}
 
 };
 

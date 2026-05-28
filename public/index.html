@@ -1418,12 +1418,55 @@ input.scrollHeight + "px";
 
 /* MIC */
 
+const SpeechRecognition =
+window.SpeechRecognition ||
+window.webkitSpeechRecognition;
+
+const recognition =
+new SpeechRecognition();
+
+recognition.lang = "en-IN";
+
+recognition.continuous = false;
+
+recognition.interimResults = false;
+
 mic.onclick = ()=>{
 
-speak(
-"Hello dost, Jarvis voice system online"
+orb.classList.add(
+"orb-speaking"
 );
 
+recognition.start();
+
+};
+
+recognition.onresult = (event)=>{
+
+const transcript =
+event.results[0][0].transcript;
+
+input.value = transcript;
+
+sendMessage();
+
+};
+
+recognition.onend = ()=>{
+
+orb.classList.remove(
+"orb-speaking"
+);
+
+};
+
+recognition.onerror = (event)=>{
+
+console.log(event.error);
+
+orb.classList.remove(
+"orb-speaking"
+);
 
 };
 

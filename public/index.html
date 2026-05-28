@@ -458,7 +458,74 @@ opacity:0.9;
 
 }
 #orb::before{
+.iris{
 
+position:absolute;
+
+width:36px;
+height:36px;
+
+border-radius:50%;
+
+background:
+radial-gradient(
+circle,
+#dbeafe,
+#60a5fa,
+#1d4ed8
+);
+
+box-shadow:
+0 0 25px #60a5fa;
+
+z-index:5;
+
+animation:
+eyeMove 5s ease-in-out infinite,
+blinkCore 6s infinite;
+
+}
+
+@keyframes eyeMove{
+
+0%{
+transform:
+translate(0,0);
+}
+
+25%{
+transform:
+translate(10px,-6px);
+}
+
+50%{
+transform:
+translate(-8px,8px);
+}
+
+75%{
+transform:
+translate(6px,4px);
+}
+
+100%{
+transform:
+translate(0,0);
+}
+
+}
+
+@keyframes blinkCore{
+
+0%,92%,100%{
+opacity:1;
+}
+
+95%{
+opacity:0.2;
+}
+
+}
 content:"";
 
 position:absolute;
@@ -504,7 +571,9 @@ scale(1);
 
 /* SPEAKING MODE */
 
-.orb-speaking{
+.orb-speaking{filter:
+brightness(1.2)
+saturate(1.4);
 
 transform:scale(1.12);
 
@@ -733,7 +802,7 @@ ONLINE
 <div class="orb-container">
 
 <div id="orb">
-
+<div class="iris"></div>
 <canvas id="waveCanvas"></canvas>
 
 </div>
@@ -1364,7 +1433,8 @@ ctx.strokeStyle =
 
 ctx.lineWidth = 6;
 
-ctx.shadowBlur = 35;
+ctx.shadowBlur =
+waveActive ? 40 : 20;
 
 ctx.shadowColor =
 "#60a5fa";
@@ -1386,7 +1456,9 @@ Math.cos(
 (Date.now()*0.006)
 ) *
 (
-waveActive ? 22 : 6
+(waveActive ?
+18 + Math.random()*12
+: 5)
 );
 
 if(i===0){
@@ -1404,7 +1476,8 @@ ctx.lineTo(x,y);
 ctx.strokeStyle =
 "rgba(96,165,250,0.6)";
 
-ctx.lineWidth = 3;
+ctx.lineWidth =
+waveActive ? 7 : 4;
 
 ctx.stroke();
 
@@ -1467,7 +1540,11 @@ const speech =
 new SpeechSynthesisUtterance(
 text
 );
+speech.onstart = ()=>{
 
+waveActive = true;
+
+};
 speech.lang =
 "en-US";
 

@@ -1530,29 +1530,55 @@ function speak(text){
 window.speechSynthesis.cancel();
 
 const orb =
-document.getElementById("orb");
-
-orb.classList.add(
-"orb-speaking"
+document.getElementById(
+"orb"
 );
 
 const speech =
 new SpeechSynthesisUtterance(
 text
 );
+
+/* BETTER VOICE */
+
+speech.lang =
+"en-IN";
+
+speech.rate = 0.96;
+
+speech.pitch = 0.92;
+
+speech.volume = 1;
+
+/* BEST AVAILABLE VOICE */
+
+const voices =
+window.speechSynthesis.getVoices();
+
+speech.voice =
+voices.find(v =>
+v.name.includes("Samantha")
+)
+||
+voices.find(v =>
+v.lang.includes("en-IN")
+)
+||
+voices[0];
+
+/* START SPEAKING EFFECT */
+
 speech.onstart = ()=>{
 
 waveActive = true;
 
+orb.classList.add(
+"orb-speaking"
+);
+
 };
-speech.lang =
-"en-US";
 
-speech.rate = 1;
-
-speech.pitch = 1;
-
-speech.volume = 1;
+/* STOP EFFECT */
 
 speech.onend = ()=>{
 
@@ -1563,6 +1589,8 @@ orb.classList.remove(
 );
 
 };
+
+/* SPEAK */
 
 window.speechSynthesis.speak(
 speech

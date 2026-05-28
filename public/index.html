@@ -1586,45 +1586,18 @@ function speak(text){
 window.speechSynthesis.cancel();
 
 const orb =
-document.getElementById(
-"orb"
-);
+document.getElementById("orb");
 
 const speech =
-new SpeechSynthesisUtterance(
-text
-);
+new SpeechSynthesisUtterance(text);
 
-/* BETTER VOICE */
+speech.lang = "en-US";
 
-speech.lang = "hi-IN";
+speech.rate = 0.95;
 
-speech.rate = 0.96;
-
-speech.pitch = 0.92;
+speech.pitch = 1;
 
 speech.volume = 1;
-
-/* BEST AVAILABLE VOICE */
-
-const voices =
-window.speechSynthesis.getVoices();
-console.log(voices);
-speech.voice =
-voices.find(v =>
-v.lang === "hi-IN"
-)
-||
-voices.find(v =>
-v.lang.includes("en-IN"))
-||
-voices.find(v =>
-v.name.includes("Samantha")
-)
-||
-voices[0];
-
-/* START SPEAKING EFFECT */
 
 speech.onstart = ()=>{
 
@@ -1636,8 +1609,6 @@ orb.classList.add(
 
 };
 
-/* STOP EFFECT */
-
 speech.onend = ()=>{
 
 waveActive = false;
@@ -1648,7 +1619,19 @@ orb.classList.remove(
 
 };
 
-/* SPEAK */
+let voices =
+window.speechSynthesis.getVoices();
+
+if(voices.length > 0){
+
+speech.voice =
+voices.find(v =>
+v.name.includes("Samantha")
+)
+||
+voices[0];
+
+}
 
 window.speechSynthesis.speak(
 speech

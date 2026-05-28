@@ -1469,17 +1469,6 @@ orb.classList.remove(
 "orb-speaking"
 );
 
-};
-
-recognition.onerror = (event)=>{
-
-console.log(event.error);
-
-orb.classList.remove(
-"orb-speaking"
-);
-
-};
 
 }else{
 
@@ -1734,19 +1723,6 @@ orb.classList.remove(
 
 };
 
-let voices =
-window.speechSynthesis.getVoices();
-
-if(voices.length > 0){
-
-speech.voice =
-voices.find(v =>
-v.name.includes("Samantha")
-)
-||
-voices[0];
-
-}
 
 window.speechSynthesis.speak(
 speech

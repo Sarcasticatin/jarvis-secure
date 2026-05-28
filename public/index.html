@@ -1597,8 +1597,7 @@ text
 
 /* BETTER VOICE */
 
-speech.lang =
-"en-IN";
+speech.lang = "hi-IN";
 
 speech.rate = 0.96;
 
@@ -1610,11 +1609,17 @@ speech.volume = 1;
 
 const voices =
 window.speechSynthesis.getVoices();
-
+console.log(voices);
 speech.voice =
+voices.find(v =>
+v.lang === "hi-IN"
+)
+||
 voices.find(v =>
 v.name.includes("Samantha")
 )
+||
+voices[0];
 ||
 voices.find(v =>
 v.lang.includes("en-IN")

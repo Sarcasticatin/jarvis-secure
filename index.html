@@ -1,57 +1,3 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Jarvis Main Console</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { background-color: #000; font-family: monospace; }
-    .arc-reactor { transition: all 0.5s ease; }
-    /* Keyframe animations for active voice engine states */
-    @keyframes pulse-glow {
-      0%, 100__ { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
-      50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
-    }
-    @keyframes spin-dashed {
-      to { transform: rotate(360deg); }
-    }
-    .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
-    .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
-    .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
-  </style>
-</head>
-<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
-
-  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12">
-    
-    <div class="text-center w-full">
-      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK SYSTEMS INITIALIZED</div>
-      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS CORE CONSOLE</h1>
-      <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
-    </div>
-
-    <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
-      <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
-        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
-          <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
-          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO WAKE</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="w-full text-center max-h-24 overflow-y-auto px-4">
-      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM ONLINE // READY</p>
-    </div>
-
-    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div>LOC: MOBILE_IOS</div>
-      <div>AUDIO: NATIVE_SPEECH</div>
-      <div>POWER: OPTIMAL</div>
-    </div>
-
-  </div>
-
   <script>
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
@@ -61,42 +7,73 @@
     let recognition;
     const synth = window.speechSynthesis;
     let isListening = false;
+    let finalTranscript = '';
 
     // Initialize Web Speech Recognition Engine natively inside iOS Safari
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = false; 
-      recognition.interimResults = false; 
-      recognition.lang = 'hi-IN'; // Sets the acoustic model dictionary for Hindi/Hinglish speech
+      recognition.interimResults = true; // Changed to true so we capture text dynamically on iOS
+      recognition.lang = 'hi-IN'; 
 
       recognition.onstart = () => {
         isListening = true;
+        finalTranscript = '';
         updateUI('listening', '🔴', 'LISTENING', 'Speak now, boss...');
       };
 
-      recognition.onresult = async (event) => {
-        isListening = false;
-        const transcript = event.results[0][0].transcript;
-        // Direct console readout showing what your iPhone microphone captured
-        subtitleText.innerText = `You said: "${transcript}"`;
-        setTimeout(() => processSpeech(transcript), 600);
+      recognition.onresult = (event) => {
+        let interimTranscript = '';
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript;
+          } else {
+            interimTranscript += event.results[i][0].transcript;
+          }
+        }
+        
+        // Show live typing feedback on screen so you know your mic is working
+        const currentText = finalTranscript || interimTranscript;
+        if (currentText) {
+          subtitleText.innerText = `Hearing: "${currentText}"`;
+        }
       };
 
       recognition.onerror = (e) => { 
-        console.error(e);
-        isListening = false;
-        updateUI('idle', '⚠️', 'MIC_ERROR', 'Microphone interaction was interrupted.');
+        console.error("Mic error event:", e);
+        // If it's a "no-speech" error but we captured interim text, process it anyway
+        if (finalTranscript || subtitleText.innerText.includes('"')) {
+          handleSpeechEnd();
+        } else {
+          isListening = false;
+          updateUI('idle', '⚠️', 'MIC_ERROR', 'Try speaking louder, boss.');
+        }
       };
       
       recognition.onend = () => { 
-        isListening = false;
-        if(coreStatusText.innerText === 'LISTENING') {
-          resetUI();
+        if (isListening) {
+          handleSpeechEnd();
         }
       };
     } else {
       subtitleText.innerText = "Speech API engine is not supported on this browser version.";
+    }
+
+    function handleSpeechEnd() {
+      isListening = false;
+      // Extract the last captured text from the subtitle window if finalTranscript missed it
+      let textToSend = finalTranscript;
+      if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
+        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
+      }
+
+      if (textToSend && textToSend.trim().length > 0) {
+        subtitleText.innerText = `You said: "${textToSend}"`;
+        processSpeech(textToSend);
+      } else {
+        resetUI();
+      }
     }
 
     coreButton.addEventListener('click', () => {
@@ -107,11 +84,12 @@
         return;
       }
       
-      // 2. If Jarvis is recording, a tap acts as a manual submit button
+      // 2. If Jarvis is recording, a tap acts as a manual force-submit button
       if (isListening) {
         try {
           recognition.stop();
         } catch(e) {}
+        handleSpeechEnd();
         return;
       }
 
@@ -129,7 +107,6 @@
     async function processSpeech(text) {
       updateUI('thinking', '⚡', 'THINKING', 'Sending to Stark Core...');
       try {
-        // Pointing cleanly directly to your Vercel /api/chat folder setup
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -148,7 +125,6 @@
         }
       } catch (err) {
         console.error(err);
-        // Gives explicit on-screen text logging for debugging right on your iPhone
         updateUI('idle', '⚠️', 'ERROR', `CONN_FAILURE: ${err.message}`);
       }
     }
@@ -159,13 +135,12 @@
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       
-      // Look through iOS local sound dictionary for advanced native Siri options
       const voices = synth.getVoices();
       const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
       if (premiumVoice) utterance.voice = premiumVoice;
 
-      utterance.rate = 1.05; // Cinematic speed adjustment
-      utterance.pitch = 0.95; // Deeper baritone tone adjustment
+      utterance.rate = 1.05; 
+      utterance.pitch = 0.95; 
 
       utterance.onend = () => { resetUI(); };
       utterance.onerror = () => { resetUI(); };
@@ -192,5 +167,3 @@
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
   </script>
-</body>
-</html>

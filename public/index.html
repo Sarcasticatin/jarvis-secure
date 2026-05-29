@@ -244,7 +244,7 @@ opacity:0.5;
 }
 
 .chat{
-
+display:none;
 flex:1;
 
 overflow-y:auto;
@@ -1264,10 +1264,7 @@ return;
 
 }
 
-addMessage(
-msg,
-"user"
-);
+// addMessage(msg,"user");
 
 input.value = "";
 
@@ -1322,15 +1319,9 @@ const reply =
 data.reply ||
 "No response";
 
-const botDiv =
-document.createElement("div");
-
-botDiv.className =
-"msg bot";
-
-chat.appendChild(
-botDiv
-);
+const botDiv = {
+ innerHTML:""
+};
 
 scrollBottom();
 
@@ -1700,7 +1691,11 @@ recognition.start();
 },600);
 
 };
+window.speechSynthesis.speak(
+speech
+);
 
+}
 
 </script>
 

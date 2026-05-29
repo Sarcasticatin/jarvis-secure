@@ -603,6 +603,7 @@ alert("JS STARTED");
             };
 
             recognition.onresult = (event) => {
+                console.log("MIC WORKING:", event.results[0][0].transcript);
                 const transcript = event.results[0][0].transcript;
                 input.value = transcript;
                 sendMessage();

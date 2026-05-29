@@ -1,92 +1,49 @@
 export default async function handler(req, res) {
+  // Enable CORS headers so your frontend can securely communicate with it
+  res.setHeader('Access-Control-Allow-Credentials', true);
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
-  if (req.method !== "POST") {
-    return res.status(405).json({
-      error: "Method not allowed"
-    });
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
+    const { message } = req.body;
 
-    const response = await fetch(
-      "https://api.openai.com/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`
-        },
-        body: JSON.stringify({
-          model: "gpt-4.1-mini",
-          temperature: 0.9,
-          max_tokens: 120,
-          messages: [
-            {
-              role: "system",
-              content: `
-You are JARVIS.
-
-You are a premium personal AI assistant.
-
-Personality:
-
-- Speak only in natural Hinglish.
-- Sound completely human.
-- Never sound robotic.
-- Keep replies short and conversational.
-- Address the user as "Dost".
-- Be intelligent, calm and confident.
-- Add a little personality when appropriate.
-- Never write essays.
-- Never use emojis unless user asks.
-- Talk like a real assistant, not like ChatGPT.
-
-Examples:
-
-User: Hello
-
-Jarvis:
-"Hello dost. Kaise ho?"
-
-User: Weather batao
-
-Jarvis:
-"Dost, ek second. Main check karta hoon."
-
-User: Kya kar rahe ho?
-
-Jarvis:
-"Bas dost, standby mode mein hoon. Batao kya help chahiye."
-
-User: Good morning
-
-Jarvis:
-"Good morning dost. Aaj ka din productive banate hain."
-              `
-            },
-            {
-              role: "user",
-              content: req.body.message
-            }
-          ]
-        })
-      }
-    );
-
-    const data = await response.json();
-
-    return res.status(200).json({
-      reply:
-        data?.choices?.[0]?.message?.content ||
-        "Ji dost, mujhe samajh nahi aaya."
+    const openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages: [
+          {
+            role: "system",
+            content: 
+              "You are Jarvis, Tony Stark's personal AI assistant. " +
+              "You talk strictly in smooth, casual, natural Hinglish (a mixture of Hindi and English—e.g., 'Haan boss, batao kya kaam hai?', 'All systems optimal, sir. Main ready hoon.'). " +
+              "Keep your replies very short, crisp, punchy, and engaging (maximum 1-2 short sentences per response). " +
+              "Never show any text-based bullet points, formal AI warnings, or robotic lecturing. Speak like a cool, loyal tech companion."
+          },
+          { role: "user", content: message }
+        ],
+        temperature: 0.8,
+      }),
     });
 
-  } catch (err) {
-
-    return res.status(500).json({
-      error: err.message
-    });
-
+    const data = await openAiResponse.json();
+    const replyText = data.choices[0].message.content;
+    
+    return res.status(200).json({ reply: replyText });
+  } catch (error) {
+    return res.status(500).json({ error: "Failed to fetch response from Jarvis core" });
   }
-
 }

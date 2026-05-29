@@ -1432,11 +1432,13 @@ if(SpeechRecognition){
 const recognition =
 new SpeechRecognition();
 
-recognition.lang = "en-IN";
+recognition.lang = "hi-IN";
 
 recognition.continuous = false;
 
-recognition.interimResults = false;
+recognition.interimResults = true;
+
+recognition.maxAlternatives = 3;
 
 mic.onclick = ()=>{
 
@@ -1659,36 +1661,13 @@ const voices =
 window.speechSynthesis.getVoices();
 
 speech.voice =
-
-voices.find(v =>
-v.name.includes("Samantha")
-)
-
-||
-
-voices.find(v =>
-v.name.includes("Karen")
-)
-
-||
-
-voices.find(v =>
-v.lang.includes("hi-IN")
-)
-
-||
-
-voices.find(v =>
-v.lang.includes("en-IN")
-)
-
-||
-
+voices.find(v => v.lang === "hi-IN") ||
+voices.find(v => v.lang === "en-IN") ||
 voices[0];
 
-speech.rate = 0.95;
+speech.rate = 0.88;
 
-speech.pitch = 1;
+speech.pitch = 1.05;
 
 speech.volume = 1;
 
@@ -1710,14 +1689,17 @@ orb.classList.remove(
 "orb-speaking"
 );
 
+setTimeout(()=>{
+
+try{
+
+recognition.start();
+
+}catch(e){}
+
+},600);
+
 };
-
-
-window.speechSynthesis.speak(
-speech
-);
-
-}
 
 
 </script>

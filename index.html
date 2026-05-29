@@ -34,7 +34,7 @@
 
     <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
       <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
-        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-col items-center justify-center text-center p-4">
+        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
           <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
           <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO WAKE</span>
         </div>
@@ -63,21 +63,20 @@
     const synth = window.speechSynthesis;
     let isListening = false;
     let finalTranscript = '';
-    let silenceTimer;
 
-    // Fix Safari Audio Bug: Pre-trigger empty audio engine on user tap context
-    function unlockSafariAudio() {
+    // Forces Apple Safari to wake up its audio channel right on user click
+    function unlockAudio() {
       if (synth) {
-        const silentUtterance = new SpeechSynthesisUtterance('');
-        synth.speak(silentUtterance);
+        const u = new SpeechSynthesisUtterance('');
+        synth.speak(u);
       }
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = true; // Kept true for stable background streaming on mobile
-      recognition.interimResults = true; 
+      recognition.continuous = false; 
+      recognition.interimResults = false; 
       recognition.lang = 'hi-IN'; 
 
       recognition.onstart = () => {
@@ -87,69 +86,30 @@
       };
 
       recognition.onresult = (event) => {
-        let interimTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
-          } else {
-            interimTranscript += event.results[i][0].transcript;
-          }
-        }
-        
-        const currentText = finalTranscript || interimTranscript;
-        if (currentText) {
-          subtitleText.innerText = `Hearing: "${currentText}"`;
-        }
-
-        // HANDS-FREE AUTOMATION: Automatically process after 1.5 seconds of silence
-        clearTimeout(silenceTimer);
-        silenceTimer = setTimeout(() => {
-          if (isListening && currentText.trim().length > 0) {
-            try { recognition.stop(); } catch(e) {}
-            handleSpeechEnd();
-          }
-        }, 1500);
+        isListening = false;
+        const transcript = event.results[0][0].transcript;
+        subtitleText.innerText = `You said: "${transcript}"`;
+        setTimeout(() => processSpeech(transcript), 500);
       };
 
       recognition.onerror = (e) => { 
         console.error(e);
-        if (finalTranscript || subtitleText.innerText.includes('"')) {
-          handleSpeechEnd();
-        } else {
-          isListening = false;
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core and try speaking again.');
-        }
+        isListening = false;
+        updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to try again.');
       };
       
       recognition.onend = () => { 
-        // Handles browser-forced microphone cutoffs
-        if (isListening) {
-          handleSpeechEnd();
+        isListening = false;
+        if (coreStatusText.innerText === 'LISTENING') {
+          resetUI();
         }
       };
     } else {
       subtitleText.innerText = "Speech engine not supported on this browser profile.";
     }
 
-    function handleSpeechEnd() {
-      clearTimeout(silenceTimer);
-      isListening = false;
-      let textToSend = finalTranscript;
-      if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
-        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
-      }
-
-      if (textToSend && textToSend.trim().length > 0) {
-        subtitleText.innerText = `You said: "${textToSend}"`;
-        processSpeech(textToSend);
-      } else {
-        resetUI();
-      }
-    }
-
     coreButton.addEventListener('click', () => {
-      // Execute audio bypass immediately on user touch event
-      unlockSafariAudio();
+      unlockAudio(); // Unlocks Safari sound restrictions instantly
 
       if (synth && synth.speaking) {
         synth.cancel();
@@ -159,7 +119,6 @@
       
       if (isListening) {
         try { recognition.stop(); } catch(e) {}
-        handleSpeechEnd();
         return;
       }
 
@@ -183,14 +142,14 @@
         });
         
         if (!response.ok) {
-          throw new Error(`Server status response error: ${response.status}`);
+          throw new Error(`Server returned code: ${response.status}`);
         }
         
         const data = await response.json();
         if (data.reply) {
           speak(data.reply);
         } else {
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Jarvis core system returned an empty message object.');
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Jarvis core system returned empty data.');
         }
       } catch (err) {
         console.error(err);
@@ -202,31 +161,21 @@
       if (!synth) return;
       updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
-      // Force cancel any stuck background audio threads before speaking
+      // Clears out any old, stuck iOS background speech tracks
       synth.cancel();
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       
-      // Fix iOS localized voice collection bug
-      let voices = [];
-      if (typeof speechSynthesis !== 'undefined' && speechSynthesis.onvoiceschanged !== undefined) {
-        voices = synth.getVoices();
-      } else {
-        voices = synth.getVoices();
-      }
-
-      // Try searching for high-fidelity English/Siri profiles native to Apple devices
+      // Select english voice fallback profile for premium mechanical tone
+      const voices = synth.getVoices();
       const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
       if (premiumVoice) utterance.voice = premiumVoice;
 
-      utterance.rate = 1.02; 
+      utterance.rate = 1.05; 
       utterance.pitch = 0.95; 
 
       utterance.onend = () => { resetUI(); };
-      utterance.onerror = (event) => { 
-        console.error("Audio Engine playback error:", event);
-        resetUI(); 
-      };
+      utterance.onerror = () => { resetUI(); };
 
       synth.speak(utterance);
     }

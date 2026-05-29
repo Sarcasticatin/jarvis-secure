@@ -63,14 +63,6 @@
     const synth = window.speechSynthesis;
     let isListening = false;
 
-    // Forces iOS to initialize audio context on user interaction
-    function unlockAudioEngine() {
-      if (!synth) return;
-      const initialUtterance = new SpeechSynthesisUtterance(' ');
-      initialUtterance.volume = 0;
-      synth.speak(initialUtterance);
-    }
-
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
@@ -87,11 +79,11 @@
         isListening = false;
         const transcript = event.results[0][0].transcript;
         subtitleText.innerText = `You said: "${transcript}"`;
-        setTimeout(() => processSpeech(transcript), 400);
+        setTimeout(() => processSpeech(transcript), 300);
       };
 
       recognition.onerror = (e) => { 
-        console.error(e);
+        console.error("Speech error caught:", e);
         isListening = false;
         updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to try again.');
       };
@@ -107,9 +99,7 @@
     }
 
     coreButton.addEventListener('click', () => {
-      // Execute the iOS audio channel wake pattern instantly upon click
-      unlockAudioEngine();
-
+      // If Jarvis is currently talking, a tap will stop him
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
@@ -121,6 +111,7 @@
         return;
       }
 
+      // Clean launch block containing ONLY mic initialization
       try {
         recognition.start();
       } catch (e) {
@@ -160,28 +151,23 @@
       if (!synth) return;
       updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
-      // Wipe out any old audio thread blocks
+      // Instantly free up the device audio lanes
       synth.cancel();
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       
-      // Fixed Voice Matching Routine for Safari's asynchronous voice loading
+      // Load standard native fallback voice array profiles smoothly
       const voices = synth.getVoices();
-      if (voices && voices.length > 0) {
-        const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
-        if (premiumVoice) {
-          utterance.voice = premiumVoice;
-        }
-      }
+      const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
+      if (premiumVoice) utterance.voice = premiumVoice;
       
-      // Set properties explicitly
       utterance.volume = 1.0;
       utterance.rate = 1.05; 
       utterance.pitch = 0.95; 
 
       utterance.onend = () => { resetUI(); };
       utterance.onerror = (err) => { 
-        console.error("Speech playback error:", err);
+        console.error("Speech synthesis playback error:", err);
         resetUI(); 
       };
 

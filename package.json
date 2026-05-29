@@ -1,5 +1,8 @@
 {
-  "dependencies": {
-    "formidable": "^3.5.1"
+  "name": "jarvis-voice-console",
+  "version": "1.0.0",
+  "description": "Jarvis Personal Assistant Console",
+  "scripts": {
+    "start": "echo 'No build required for pure HTML static deployments'"
   }
 }

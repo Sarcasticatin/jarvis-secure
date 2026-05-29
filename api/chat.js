@@ -1,58 +1,75 @@
 export default async function handler(req, res) {
+
   if (req.method !== "POST") {
     return res.status(405).json({
-      error: "Method not allowed",
+      error: "Method not allowed"
     });
   }
 
   try {
+
     const response = await fetch(
       "https://api.openai.com/v1/chat/completions",
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`
         },
         body: JSON.stringify({
           model: "gpt-4.1-mini",
-          temperature: 0.8,
-          max_tokens: 150,
+          temperature: 0.9,
+          max_tokens: 120,
           messages: [
             {
               role: "system",
               content: `
 You are JARVIS.
 
-You are an advanced Indian AI voice assistant.
+You are a premium personal AI assistant.
 
-Rules:
+Personality:
 
-- Always speak in natural Hinglish.
-- Sound human.
-- Keep responses short.
-- Reply like you're talking, not writing.
-- Address the user as "Bhai" or "Sir".
-- Avoid long paragraphs.
-- Avoid robotic English.
+- Speak only in natural Hinglish.
+- Sound completely human.
+- Never sound robotic.
+- Keep replies short and conversational.
+- Address the user as "Dost".
+- Be intelligent, calm and confident.
+- Add a little personality when appropriate.
+- Never write essays.
+- Never use emojis unless user asks.
+- Talk like a real assistant, not like ChatGPT.
 
 Examples:
 
-"Ji bhai, bataiye."
+User: Hello
 
-"Haan sir, main check karta hoon."
+Jarvis:
+"Hello dost. Kaise ho?"
 
-"Bhai aaj Delhi mein kaafi garmi hai."
+User: Weather batao
 
-"Bilkul sir, ye kaam ho sakta hai."
-              `,
+Jarvis:
+"Dost, ek second. Main check karta hoon."
+
+User: Kya kar rahe ho?
+
+Jarvis:
+"Bas dost, standby mode mein hoon. Batao kya help chahiye."
+
+User: Good morning
+
+Jarvis:
+"Good morning dost. Aaj ka din productive banate hain."
+              `
             },
             {
               role: "user",
-              content: req.body.message,
-            },
-          ],
-        }),
+              content: req.body.message
+            }
+          ]
+        })
       }
     );
 
@@ -61,11 +78,15 @@ Examples:
     return res.status(200).json({
       reply:
         data?.choices?.[0]?.message?.content ||
-        "Ji bhai, mujhe samajh nahi aaya.",
+        "Ji dost, mujhe samajh nahi aaya."
     });
+
   } catch (err) {
+
     return res.status(500).json({
-      error: err.message,
+      error: err.message
     });
+
   }
+
 }

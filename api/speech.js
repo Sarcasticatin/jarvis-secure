@@ -18,7 +18,7 @@ export default async function handler(req, res) {
         },
         body: JSON.stringify({
           model: "gpt-4o-mini-tts",
-          voice: "nova",
+          voice: "sage",
           input: req.body.text,
           response_format: "mp3"
         })

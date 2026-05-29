@@ -1,9 +1,3 @@
-mic.onclick = () => {
-  alert("MIC CLICKED");
-};
-
-
-alert("JS STARTED");
 
 <!DOCTYPE html>
 <html lang="en">
@@ -601,7 +595,7 @@ setTimeout(() => {
 
         if (SpeechRecognition) {
             recognition = new SpeechRecognition();
-            recognition.lang = "en-US";
+            recognition.lang = "hi-IN";
             recognition.continuous = false;
             recognition.interimResults = false; // Changed to false to prevent half-baked results triggering commands
 

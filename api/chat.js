@@ -1,60 +1,53 @@
-import { Configuration, OpenAIApi } from "openai";
-
-const configuration = new Configuration({
-  apiKey: process.env.OPENAI_API_KEY,
-});
-const openai = new OpenAIApi(configuration);
-
 export default async function handler(req, res) {
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+  // Setup standard headers for browser security
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
     const { message } = req.body;
 
-    if (!message) {
-      return res.status(400).json({ error: "Message is required" });
-    }
+    const openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages: [
+          {
+            role: "system",
+            content: 
+              "You are Jarvis, Tony Stark's personal AI assistant. " +
+              "You talk strictly in smooth, casual, natural Hinglish (a mixture of Hindi and English—e.g., 'Haan boss, batao kya kaam hai?', 'All systems optimal, sir. Main ready hoon.'). " +
+              "Keep your replies very short, crisp, punchy, and engaging (maximum 1-2 short sentences per response). " +
+              "Never show any text-based bullet points, formal AI warnings, or robotic lecturing. Speak like a cool, loyal tech companion."
+          },
+          { role: "user", content: message }
+        ],
+        temperature: 0.8,
+      }),
+    });
 
-    // Ekदम safe live time aur date capture
-    const liveDate = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    const liveTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const data = await openAiResponse.json();
     
-    // Pura system instruction fresh configuration ke saath
-    const systemInstruction = {
-      role: "system",
-      content: `You are JARVIS, Tony Stark's advanced AI assistant. 
-      Respond in a witty, highly intelligent, and helpful tone using 'Hinglish' (Hindi + English mixed, typed in Latin script). 
-      Refer to the user as 'Boss'. Keep your responses short, cinematic, and punchy so they sound great when spoken out loud.
-      
-      CRITICAL LIVE CONTEXT:
-      - Current Date: ${liveDate}
-      - Current Time: ${liveTime}
-      - Current Location: India`
-    };
-
-    // No complex storage, straightforward request payload
-    const messagesPayload = [
-      systemInstruction,
-      { role: "user", content: message }
-    ];
-
-    const completion = await openai.createChatCompletion({
-      model: "gpt-3.5-turbo",
-      messages: messagesPayload,
-      temperature: 0.8,
-    });
-
-    const jarvisReply = completion.data.choices[0].message.content;
-
-    return res.status(200).json({ reply: jarvisReply });
-
+    if (data.choices && data.choices[0]) {
+      const replyText = data.choices[0].message.content;
+      return res.status(200).json({ reply: replyText });
+    } else {
+      return res.status(500).json({ error: "OpenAI did not return a valid choices array" });
+    }
   } catch (error) {
-    console.error("JARVIS Core Error:", error);
-    return res.status(500).json({ 
-      error: "Core breakdown", 
-      details: error.message 
-    });
+    return res.status(500).json({ error: "Failed to connect to Jarvis core router" });
   }
 }
+

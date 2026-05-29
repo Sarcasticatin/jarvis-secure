@@ -62,56 +62,90 @@
     let recognition;
     const synth = window.speechSynthesis;
     let isListening = false;
+    let currentSpeechText = '';
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = false; 
-      recognition.interimResults = false; 
+      recognition.continuous = true; // High stability mode for mobile streaming
+      recognition.interimResults = true; // Bring back real-time text catching
       recognition.lang = 'hi-IN'; 
 
       recognition.onstart = () => {
         isListening = true;
+        currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Speak now, boss...');
       };
 
       recognition.onresult = (event) => {
-        isListening = false;
-        const transcript = event.results[0][0].transcript;
-        subtitleText.innerText = `You said: "${transcript}"`;
-        setTimeout(() => processSpeech(transcript), 300);
+        let interimTranscript = '';
+        let finalTranscript = '';
+        
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript;
+          } else {
+            interimTranscript += event.results[i][0].transcript;
+          }
+        }
+        
+        currentSpeechText = finalTranscript || interimTranscript;
+        if (currentSpeechText) {
+          subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
+        }
       };
 
       recognition.onerror = (e) => { 
-        console.error("Speech error caught:", e);
-        isListening = false;
-        updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to try again.');
+        console.error("Mic error:", e);
+        // Fallback: if we caught words before the error happened, process them!
+        if (currentSpeechText.trim().length > 0) {
+          handleForceSubmit();
+        } else {
+          isListening = false;
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to try again.');
+        }
       };
       
       recognition.onend = () => { 
-        isListening = false;
-        if (coreStatusText.innerText === 'LISTENING') {
-          resetUI();
+        if (isListening) {
+          handleForceSubmit();
         }
       };
     } else {
       subtitleText.innerText = "Speech engine not supported on this browser profile.";
     }
 
+    function handleForceSubmit() {
+      isListening = false;
+      
+      // Safety pull: Read directly from what's written in the subtitle view if variable is blank
+      let textToSend = currentSpeechText;
+      if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
+        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
+      }
+
+      if (textToSend && textToSend.trim().length > 0) {
+        subtitleText.innerText = `You said: "${textToSend}"`;
+        processSpeech(textToSend);
+      } else {
+        resetUI();
+      }
+    }
+
     coreButton.addEventListener('click', () => {
-      // If Jarvis is currently talking, a tap will stop him
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
         return;
       }
       
+      // If it is red and listening, hitting it again FORCES the text downstream immediately!
       if (isListening) {
         try { recognition.stop(); } catch(e) {}
+        handleForceSubmit();
         return;
       }
 
-      // Clean launch block containing ONLY mic initialization
       try {
         recognition.start();
       } catch (e) {
@@ -132,7 +166,7 @@
         });
         
         if (!response.ok) {
-          throw new Error(`Server status response error: ${response.status}`);
+          throw new Error(`Server returned code: ${response.status}`);
         }
         
         const data = await response.json();
@@ -151,12 +185,10 @@
       if (!synth) return;
       updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
-      // Instantly free up the device audio lanes
       synth.cancel();
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       
-      // Load standard native fallback voice array profiles smoothly
       const voices = synth.getVoices();
       const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
       if (premiumVoice) utterance.voice = premiumVoice;
@@ -166,10 +198,7 @@
       utterance.pitch = 0.95; 
 
       utterance.onend = () => { resetUI(); };
-      utterance.onerror = (err) => { 
-        console.error("Speech synthesis playback error:", err);
-        resetUI(); 
-      };
+      utterance.onerror = () => { resetUI(); };
 
       synth.speak(utterance);
     }

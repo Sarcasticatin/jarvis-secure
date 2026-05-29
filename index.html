@@ -63,12 +63,15 @@
     const synth = window.speechSynthesis;
     let isListening = false;
     let currentSpeechText = '';
+    
+    // Global placeholder to pin the audio track to the user's touch event
+    let safariLockedUtterance = null;
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = true; // High stability mode for mobile streaming
-      recognition.interimResults = true; // Bring back real-time text catching
+      recognition.continuous = true; 
+      recognition.interimResults = true; 
       recognition.lang = 'hi-IN'; 
 
       recognition.onstart = () => {
@@ -97,7 +100,6 @@
 
       recognition.onerror = (e) => { 
         console.error("Mic error:", e);
-        // Fallback: if we caught words before the error happened, process them!
         if (currentSpeechText.trim().length > 0) {
           handleForceSubmit();
         } else {
@@ -117,8 +119,6 @@
 
     function handleForceSubmit() {
       isListening = false;
-      
-      // Safety pull: Read directly from what's written in the subtitle view if variable is blank
       let textToSend = currentSpeechText;
       if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
         textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
@@ -139,8 +139,13 @@
         return;
       }
       
-      // If it is red and listening, hitting it again FORCES the text downstream immediately!
       if (isListening) {
+        // APPLE BYPASS: Create and speak a completely silent utterance right inside this click event.
+        // This forces iOS Safari to permanently authorize this webpage to play voice lines.
+        safariLockedUtterance = new SpeechSynthesisUtterance(' ');
+        safariLockedUtterance.volume = 0;
+        synth.speak(safariLockedUtterance);
+
         try { recognition.stop(); } catch(e) {}
         handleForceSubmit();
         return;
@@ -187,6 +192,7 @@
 
       synth.cancel();
 
+      // Drop OpenAI's text response straight into our pre-authorized iOS sound stream
       const utterance = new SpeechSynthesisUtterance(responseText);
       
       const voices = synth.getVoices();

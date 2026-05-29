@@ -1319,9 +1319,15 @@ const reply =
 data.reply ||
 "No response";
 
-const botDiv = {
- innerHTML:""
-};
+const botDiv =
+document.createElement("div");
+
+botDiv.className =
+"msg bot";
+
+chat.appendChild(
+botDiv
+);
 
 scrollBottom();
 
@@ -1358,16 +1364,11 @@ catch(err){
 
 typing.remove();
 
-addMessage(
-"Something went wrong.",
-"bot"
-);
+alert(err.message);
 
-console.log(err);
+console.error(err);
 
 send.disabled = false;
-
-}
 
 }
 
@@ -1418,9 +1419,11 @@ const SpeechRecognition =
 window.SpeechRecognition ||
 window.webkitSpeechRecognition;
 
+let recognition;
+
 if(SpeechRecognition){
 
-const recognition =
+recognition =
 new SpeechRecognition();
 
 recognition.lang = "hi-IN";

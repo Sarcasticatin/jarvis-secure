@@ -62,14 +62,13 @@
     let recognition;
     const synth = window.speechSynthesis;
     let isListening = false;
-    let finalTranscript = '';
 
-    // Forces Apple Safari to wake up its audio channel right on user click
-    function unlockAudio() {
-      if (synth) {
-        const u = new SpeechSynthesisUtterance('');
-        synth.speak(u);
-      }
+    // Forces iOS to initialize audio context on user interaction
+    function unlockAudioEngine() {
+      if (!synth) return;
+      const initialUtterance = new SpeechSynthesisUtterance(' ');
+      initialUtterance.volume = 0;
+      synth.speak(initialUtterance);
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -81,7 +80,6 @@
 
       recognition.onstart = () => {
         isListening = true;
-        finalTranscript = '';
         updateUI('listening', '🔴', 'LISTENING', 'Speak now, boss...');
       };
 
@@ -89,7 +87,7 @@
         isListening = false;
         const transcript = event.results[0][0].transcript;
         subtitleText.innerText = `You said: "${transcript}"`;
-        setTimeout(() => processSpeech(transcript), 500);
+        setTimeout(() => processSpeech(transcript), 400);
       };
 
       recognition.onerror = (e) => { 
@@ -109,7 +107,8 @@
     }
 
     coreButton.addEventListener('click', () => {
-      unlockAudio(); // Unlocks Safari sound restrictions instantly
+      // Execute the iOS audio channel wake pattern instantly upon click
+      unlockAudioEngine();
 
       if (synth && synth.speaking) {
         synth.cancel();
@@ -142,7 +141,7 @@
         });
         
         if (!response.ok) {
-          throw new Error(`Server returned code: ${response.status}`);
+          throw new Error(`Server status response error: ${response.status}`);
         }
         
         const data = await response.json();
@@ -161,21 +160,30 @@
       if (!synth) return;
       updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
-      // Clears out any old, stuck iOS background speech tracks
+      // Wipe out any old audio thread blocks
       synth.cancel();
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       
-      // Select english voice fallback profile for premium mechanical tone
+      // Fixed Voice Matching Routine for Safari's asynchronous voice loading
       const voices = synth.getVoices();
-      const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
-      if (premiumVoice) utterance.voice = premiumVoice;
-
+      if (voices && voices.length > 0) {
+        const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
+        if (premiumVoice) {
+          utterance.voice = premiumVoice;
+        }
+      }
+      
+      // Set properties explicitly
+      utterance.volume = 1.0;
       utterance.rate = 1.05; 
       utterance.pitch = 0.95; 
 
       utterance.onend = () => { resetUI(); };
-      utterance.onerror = () => { resetUI(); };
+      utterance.onerror = (err) => { 
+        console.error("Speech playback error:", err);
+        resetUI(); 
+      };
 
       synth.speak(utterance);
     }

@@ -197,26 +197,43 @@
     }
 
     function speak(responseText) {
-      if (!synth) return;
-      updateUI('speaking', '🔊', 'SPEAKING', responseText);
+  if (!synth) return;
+  updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
-      synth.cancel();
+  synth.cancel();
 
-      const utterance = new SpeechSynthesisUtterance(responseText);
-      
-      const voices = synth.getVoices();
-      const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
-      if (premiumVoice) utterance.voice = premiumVoice;
-      
-      utterance.volume = 1.0;
-      utterance.rate = 1.05; 
-      utterance.pitch = 0.95; 
+  const utterance = new SpeechSynthesisUtterance(responseText);
+  
+  const voices = synth.getVoices();
+  const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
+  if (premiumVoice) utterance.voice = premiumVoice;
+  
+  utterance.volume = 1.0;
+  utterance.rate = 1.05; 
+  utterance.pitch = 0.95; 
 
-      utterance.onend = () => { resetUI(); };
-      utterance.onerror = () => { resetUI(); };
+  // 🔄 CONTINUOUS WAKE LOOP: Jab Jarvis bolna band karega
+  utterance.onend = () => { 
+    resetUI(); 
+    
+    setTimeout(() => {
+      if (!isListening) {
+        try {
+          recognition.start();
+        } catch(e) {
+          console.log("Mic auto-restart bypassed:", e);
+        }
+      }
+    }, 300); // 300ms ka chhota natural pause
+  };
 
-      synth.speak(utterance);
-    }
+  utterance.onerror = () => { 
+    resetUI(); 
+  };
+
+  synth.speak(utterance);
+}
+
 
     function updateUI(statusClass, icon, statusText, subtitle) {
       coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border ` + `status-${statusClass}`;

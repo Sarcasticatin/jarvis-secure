@@ -1,9 +1,0 @@
-{
-  "name": "jarvis-voice-console",
-  "version": "1.0.0",
-  "type": "module",
-  "description": "Jarvis Personal Assistant Console",
-  "scripts": {
-    "start": "echo 'No build required'"
-  }
-}

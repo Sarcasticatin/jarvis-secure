@@ -687,10 +687,21 @@ setTimeout(() => {
   const blob = await response.blob();
 
   const audio = new Audio(
-    URL.createObjectURL(blob)
-  );
+  URL.createObjectURL(blob)
+);
 
-  audio.play();
+orb.classList.add("orb-speaking");
+waveActive = true;
+
+audio.play();
+
+audio.onended = () => {
+
+  waveActive = false;
+
+  orb.classList.remove("orb-speaking");
+
+};
 
 }
     </script>

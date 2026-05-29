@@ -63,8 +63,10 @@
     const synth = window.speechSynthesis;
     let isListening = false;
     let currentSpeechText = '';
+    let silenceTimer = null;
     
-    let safariLockedUtterance = null;
+    // Web Audio API context placeholder for tracking active user session
+    let audioCtx = null;
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
@@ -94,6 +96,17 @@
         currentSpeechText = finalTranscript || interimTranscript;
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
+          
+          // Reset standard timer while speaking
+          clearTimeout(silenceTimer);
+          
+          // ⏱️ AUTOMATIC DETECT: Fires when you stop for 1.5 seconds
+          silenceTimer = setTimeout(() => {
+            if (isListening && currentSpeechText.trim().length > 0) {
+              try { recognition.stop(); } catch(e) {}
+              handleForceSubmit();
+            }
+          }, 1500);
         }
       };
 
@@ -118,6 +131,7 @@
 
     function handleForceSubmit() {
       isListening = false;
+      clearTimeout(silenceTimer);
       let textToSend = currentSpeechText;
       if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
         textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
@@ -132,6 +146,19 @@
     }
 
     coreButton.addEventListener('click', () => {
+      // 🔓 THE ULTIMATE APPLE BYPASS: Seed and unlock audio system right inside click
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+
+      // iOS Voice Engine seeding inside user click
+      const silentSeed = new SpeechSynthesisUtterance(' ');
+      silentSeed.volume = 0;
+      synth.speak(silentSeed);
+
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
@@ -139,10 +166,6 @@
       }
       
       if (isListening) {
-        safariLockedUtterance = new SpeechSynthesisUtterance(' ');
-        safariLockedUtterance.volume = 0;
-        synth.speak(safariLockedUtterance);
-
         try { recognition.stop(); } catch(e) {}
         handleForceSubmit();
         return;
@@ -202,6 +225,7 @@
       utterance.onend = () => { resetUI(); };
       utterance.onerror = () => { resetUI(); };
 
+      // Plays perfectly now because the engine was woke-locked on first user tap!
       synth.speak(utterance);
     }
 

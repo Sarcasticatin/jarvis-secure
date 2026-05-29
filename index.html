@@ -64,9 +64,6 @@
     let isListening = false;
     let currentSpeechText = '';
     let silenceTimer = null;
-    
-    // Web Audio API context placeholder for tracking active user session
-    let audioCtx = null;
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
@@ -97,10 +94,10 @@
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           
-          // Reset standard timer while speaking
+          // Clear previous timer while user is actively talking
           clearTimeout(silenceTimer);
           
-          // ⏱️ AUTOMATIC DETECT: Fires when you stop for 1.5 seconds
+          // ⏱️ Auto-submit after 1.5 seconds of absolute silence
           silenceTimer = setTimeout(() => {
             if (isListening && currentSpeechText.trim().length > 0) {
               try { recognition.stop(); } catch(e) {}
@@ -146,19 +143,6 @@
     }
 
     coreButton.addEventListener('click', () => {
-      // 🔓 THE ULTIMATE APPLE BYPASS: Seed and unlock audio system right inside click
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
-
-      // iOS Voice Engine seeding inside user click
-      const silentSeed = new SpeechSynthesisUtterance(' ');
-      silentSeed.volume = 0;
-      synth.speak(silentSeed);
-
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
@@ -171,8 +155,14 @@
         return;
       }
 
+      // 🔓 CLEAN Launch Loop: Open Mic first, then instantly seed the voice engine
       try {
         recognition.start();
+        
+        // Pure Text-To-Speech silent seeding linked strictly to user click event
+        const silentSeed = new SpeechSynthesisUtterance(' ');
+        silentSeed.volume = 0;
+        synth.speak(silentSeed);
       } catch (e) {
         try {
           recognition.stop();
@@ -225,7 +215,6 @@
       utterance.onend = () => { resetUI(); };
       utterance.onerror = () => { resetUI(); };
 
-      // Plays perfectly now because the engine was woke-locked on first user tap!
       synth.speak(utterance);
     }
 

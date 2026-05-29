@@ -64,6 +64,9 @@
     let isListening = false;
     let currentSpeechText = '';
     
+    // ⏱️ NEW: Silence timer to track when you stop speaking
+    let silenceTimer = null;
+    
     // Global placeholder to pin the audio track to the user's touch event
     let safariLockedUtterance = null;
 
@@ -95,6 +98,22 @@
         currentSpeechText = finalTranscript || interimTranscript;
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
+          
+          // Reset the timer every single time you say a word
+          clearTimeout(silenceTimer);
+          
+          // If you remain silent for exactly 1.5 seconds, auto-submit kicks in
+          silenceTimer = setTimeout(() => {
+            if (isListening && currentSpeechText.trim().length > 0) {
+              // Trigger the same Safari bypass routine seamlessly
+              safariLockedUtterance = new SpeechSynthesisUtterance(' ');
+              safariLockedUtterance.volume = 0;
+              synth.speak(safariLockedUtterance);
+
+              try { recognition.stop(); } catch(e) {}
+              handleForceSubmit();
+            }
+          }, 1500);
         }
       };
 
@@ -119,6 +138,7 @@
 
     function handleForceSubmit() {
       isListening = false;
+      clearTimeout(silenceTimer); // Safety clear
       let textToSend = currentSpeechText;
       if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
         textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
@@ -140,8 +160,6 @@
       }
       
       if (isListening) {
-        // APPLE BYPASS: Create and speak a completely silent utterance right inside this click event.
-        // This forces iOS Safari to permanently authorize this webpage to play voice lines.
         safariLockedUtterance = new SpeechSynthesisUtterance(' ');
         safariLockedUtterance.volume = 0;
         synth.speak(safariLockedUtterance);
@@ -192,7 +210,6 @@
 
       synth.cancel();
 
-      // Drop OpenAI's text response straight into our pre-authorized iOS sound stream
       const utterance = new SpeechSynthesisUtterance(responseText);
       
       const voices = synth.getVoices();

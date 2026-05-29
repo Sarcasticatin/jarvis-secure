@@ -8,9 +8,9 @@
   <style>
     body { background-color: #000; font-family: monospace; }
     .arc-reactor { transition: all 0.5s ease; }
-    /* Keyframe animations for active voice engine */
+    /* Keyframe animations for active voice engine states */
     @keyframes pulse-glow {
-      0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
+      0%, 100__ { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
       50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
     }
     @keyframes spin-dashed {
@@ -62,13 +62,13 @@
     const synth = window.speechSynthesis;
     let isListening = false;
 
-    // Initialize Web Speech Engine for iOS Safari
+    // Initialize Web Speech Recognition Engine natively inside iOS Safari
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = false; // Capture a single conversational turn
-      recognition.interimResults = false; // Wait until full speech chunk completes
-      recognition.lang = 'hi-IN'; // Optimizes dictionary matrix for Hinglish accents
+      recognition.continuous = false; 
+      recognition.interimResults = false; 
+      recognition.lang = 'hi-IN'; // Sets the acoustic model dictionary for Hindi/Hinglish speech
 
       recognition.onstart = () => {
         isListening = true;
@@ -78,7 +78,7 @@
       recognition.onresult = async (event) => {
         isListening = false;
         const transcript = event.results[0][0].transcript;
-        // Immediate visual confirmation of what your iPhone captured
+        // Direct console readout showing what your iPhone microphone captured
         subtitleText.innerText = `You said: "${transcript}"`;
         setTimeout(() => processSpeech(transcript), 600);
       };
@@ -86,7 +86,7 @@
       recognition.onerror = (e) => { 
         console.error(e);
         isListening = false;
-        updateUI('idle', '⚠️', 'MIC_ERROR', 'Microphone connection interrupted.');
+        updateUI('idle', '⚠️', 'MIC_ERROR', 'Microphone interaction was interrupted.');
       };
       
       recognition.onend = () => { 
@@ -96,18 +96,18 @@
         }
       };
     } else {
-      subtitleText.innerText = "Speech recognition is not supported on this browser engine.";
+      subtitleText.innerText = "Speech API engine is not supported on this browser version.";
     }
 
     coreButton.addEventListener('click', () => {
-      // 1. If Jarvis is currently speaking, a tap instantly cuts him off
+      // 1. If Jarvis is speaking, tap core to instantly mute him
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
         return;
       }
       
-      // 2. If Jarvis is actively listening, tapping again acts as a manual submit button
+      // 2. If Jarvis is recording, a tap acts as a manual submit button
       if (isListening) {
         try {
           recognition.stop();
@@ -115,7 +115,7 @@
         return;
       }
 
-      // 3. Normal initial wake command
+      // 3. Normal initial microphone activation
       try {
         recognition.start();
       } catch (e) {
@@ -129,25 +129,26 @@
     async function processSpeech(text) {
       updateUI('thinking', '⚡', 'THINKING', 'Sending to Stark Core...');
       try {
-        // Flat relative routing pointing straight to your chat.js file
-        const response = await fetch('/chat', {
+        // Pointing cleanly directly to your Vercel /api/chat folder setup
+        const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message: text })
         });
         
         if (!response.ok) {
-          throw new Error(`API Endpoint Status Error: ${response.status}`);
+          throw new Error(`Server returned error code: ${response.status}`);
         }
         
         const data = await response.json();
         if (data.reply) {
           speak(data.reply);
         } else {
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Jarvis core system returned an empty object.');
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Jarvis core system returned an empty message object.');
         }
       } catch (err) {
         console.error(err);
+        // Gives explicit on-screen text logging for debugging right on your iPhone
         updateUI('idle', '⚠️', 'ERROR', `CONN_FAILURE: ${err.message}`);
       }
     }
@@ -158,13 +159,13 @@
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       
-      // Attempt to load premium high-fidelity native Siri voice profiles built inside iOS
+      // Look through iOS local sound dictionary for advanced native Siri options
       const voices = synth.getVoices();
       const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
       if (premiumVoice) utterance.voice = premiumVoice;
 
-      utterance.rate = 1.05; // Slightly fast, calculated movie cadence
-      utterance.pitch = 0.95; // Deeper mechanical tone modification
+      utterance.rate = 1.05; // Cinematic speed adjustment
+      utterance.pitch = 0.95; // Deeper baritone tone adjustment
 
       utterance.onend = () => { resetUI(); };
       utterance.onerror = () => { resetUI(); };

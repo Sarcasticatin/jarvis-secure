@@ -674,31 +674,31 @@ setTimeout(() => {
         drawWave();
 
         /* SPEAK OUT LOUD */
-        function speak(text) {
-            window.speechSynthesis.cancel();
-            const speech = new SpeechSynthesisUtterance(text);
-            speech.lang = "hi-IN";
-            speech.rate = 0.88;
-            speech.pitch = 1.05;
-            speech.volume = 1;
+        
+        async function speak(text){
 
-            const voices = window.speechSynthesis.getVoices();
-            speech.voice = voices.find(v => v.lang === "hi-IN") || voices.find(v => v.lang === "en-IN") || voices[0];
+  const response = await fetch(
+    "/api/speech",
+    {
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json"
+      },
+      body:JSON.stringify({
+        text:text
+      })
+    }
+  );
 
-            speech.onstart = () => {
-                waveActive = true;
-                orb.classList.add("orb-speaking");
-            };
+  const blob = await response.blob();
 
-            speech.onend = () => {
-                waveActive = false;
-                orb.classList.remove("orb-speaking");
-            };
+  const audio = new Audio(
+    URL.createObjectURL(blob)
+  );
 
-            
-            window.speechSynthesis.speak(speech);
-        speak("Namaste bhai, main Jarvis hoon");
-        }
+  audio.play();
+
+}
     </script>
 </body>
 </html>

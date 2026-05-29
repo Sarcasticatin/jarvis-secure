@@ -1,9 +1,8 @@
 export default async function handler(req, res) {
-  // Enable CORS headers so your frontend can securely communicate with it
-  res.setHeader('Access-Control-Allow-Credentials', true);
+  // Setup standard headers for browser security
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -40,10 +39,14 @@ export default async function handler(req, res) {
     });
 
     const data = await openAiResponse.json();
-    const replyText = data.choices[0].message.content;
     
-    return res.status(200).json({ reply: replyText });
+    if (data.choices && data.choices[0]) {
+      const replyText = data.choices[0].message.content;
+      return res.status(200).json({ reply: replyText });
+    } else {
+      return res.status(500).json({ error: "OpenAI did not return a valid choices array" });
+    }
   } catch (error) {
-    return res.status(500).json({ error: "Failed to fetch response from Jarvis core" });
+    return res.status(500).json({ error: "Failed to connect to Jarvis core router" });
   }
 }

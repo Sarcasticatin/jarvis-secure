@@ -1,73 +1,3 @@
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-
-<title>Jarvis</title>
-
-<style>
-
-body{
-    margin:0;
-    background:#020617;
-    color:white;
-    height:100vh;
-    display:flex;
-    justify-content:center;
-    align-items:center;
-    flex-direction:column;
-    font-family:sans-serif;
-}
-
-#orb{
-    width:160px;
-    height:160px;
-    border-radius:50%;
-    background:radial-gradient(circle,#60a5fa,#2563eb,#1e3a8a);
-    box-shadow:0 0 50px #3b82f6;
-    animation:float 3s infinite ease-in-out;
-}
-
-@keyframes float{
-    0%{transform:translateY(0)}
-    50%{transform:translateY(-10px)}
-    100%{transform:translateY(0)}
-}
-
-.speaking{
-    transform:scale(1.1);
-    box-shadow:0 0 80px #60a5fa;
-}
-
-button{
-    margin-top:40px;
-    width:80px;
-    height:80px;
-    border:none;
-    border-radius:50%;
-    font-size:30px;
-    cursor:pointer;
-}
-
-#status{
-    margin-top:20px;
-    color:#93c5fd;
-}
-
-</style>
-</head>
-
-<body>
-
-<div id="orb"></div>
-
-<button id="mic">🎤</button>
-
-<div id="status">
-Tap mic and speak
-</div>
-
 <script>
 
 const mic = document.getElementById("mic");
@@ -80,28 +10,37 @@ window.webkitSpeechRecognition;
 
 let recognition;
 
-if(SpeechRecognition){
+if (SpeechRecognition) {
 
     recognition = new SpeechRecognition();
 
-    recognition.lang = "hi-IN";
-
+    recognition.lang = "en-US";
     recognition.continuous = false;
-
     recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
 
     mic.onclick = () => {
 
         statusBox.innerText = "Listening...";
 
-        recognition.start();
+        try {
+            recognition.start();
+        } catch(e){
+            console.log(e);
+        }
 
     };
 
-    recognition.onresult = async (event)=>{
+    recognition.onstart = () => {
+        console.log("Listening started");
+    };
+
+    recognition.onresult = async (event) => {
 
         const text =
         event.results[0][0].transcript;
+
+        console.log("Heard:", text);
 
         statusBox.innerText =
         "You: " + text;
@@ -110,14 +49,22 @@ if(SpeechRecognition){
 
     };
 
-    recognition.onerror = (e)=>{
+    recognition.onerror = (e) => {
+
+        console.error(e);
 
         statusBox.innerText =
         "Mic Error: " + e.error;
 
     };
 
-}else{
+    recognition.onend = () => {
+
+        console.log("Listening ended");
+
+    };
+
+} else {
 
     statusBox.innerText =
     "Speech Recognition Not Supported";
@@ -127,6 +74,9 @@ if(SpeechRecognition){
 async function sendToJarvis(message){
 
     try{
+
+        statusBox.innerText =
+        "Thinking...";
 
         const response =
         await fetch("/api/chat",{
@@ -146,18 +96,20 @@ async function sendToJarvis(message){
         data.reply ||
         "Sorry dost.";
 
+        console.log("Reply:", reply);
+
         statusBox.innerText =
         reply;
 
-        speak(reply);
+        await speak(reply);
 
     }
     catch(err){
 
-        statusBox.innerText =
-        "Error";
-
         console.error(err);
+
+        statusBox.innerText =
+        "Chat Error";
 
     }
 
@@ -165,41 +117,72 @@ async function sendToJarvis(message){
 
 async function speak(text){
 
-    const response =
-    await fetch("/api/speech",{
-        method:"POST",
-        headers:{
-            "Content-Type":"application/json"
-        },
-        body:JSON.stringify({
-            text
-        })
-    });
+    try{
 
-    const blob =
-    await response.blob();
+        orb.classList.add("speaking");
 
-    const audio =
-    new Audio(
-        URL.createObjectURL(blob)
-    );
+        const response =
+        await fetch("/api/speech",{
+            method:"POST",
+            headers:{
+                "Content-Type":"application/json"
+            },
+            body:JSON.stringify({
+                text:text
+            })
+        });
 
-    orb.classList.add("speaking");
+        if(!response.ok){
 
-    await audio.play();
+            throw new Error(
+                "Speech API failed"
+            );
 
-    audio.onended = ()=>{
+        }
 
-        orb.classList.remove("speaking");
+        const blob =
+        await response.blob();
+
+        console.log(
+            "Audio Size:",
+            blob.size
+        );
+
+        const url =
+        URL.createObjectURL(blob);
+
+        const audio =
+        new Audio(url);
+
+        await audio.play();
+
+        audio.onended = ()=>{
+
+            orb.classList.remove(
+                "speaking"
+            );
+
+            statusBox.innerText =
+            "Tap mic and speak";
+
+            URL.revokeObjectURL(url);
+
+        };
+
+    }
+    catch(err){
+
+        console.error(err);
+
+        orb.classList.remove(
+            "speaking"
+        );
 
         statusBox.innerText =
-        "Tap mic and speak";
+        "Speech Error";
 
-    };
+    }
 
 }
 
 </script>
-
-</body>
-</html>

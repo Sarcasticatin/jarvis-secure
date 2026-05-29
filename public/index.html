@@ -10,29 +10,37 @@ window.webkitSpeechRecognition;
 
 let recognition;
 
-if (SpeechRecognition) {
+function setStatus(msg){
+    console.log(msg);
+    statusBox.innerText = msg;
+}
+
+if(!SpeechRecognition){
+
+    setStatus("Speech Recognition Not Supported");
+
+}else{
 
     recognition = new SpeechRecognition();
 
     recognition.lang = "en-US";
     recognition.continuous = false;
     recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
 
     mic.onclick = () => {
 
-        statusBox.innerText = "Listening...";
+        setStatus("Listening...");
 
-        try {
+        try{
             recognition.start();
-        } catch(e){
-            console.log(e);
+        }catch(err){
+            console.error(err);
         }
 
     };
 
     recognition.onstart = () => {
-        console.log("Listening started");
+        setStatus("Listening Started");
     };
 
     recognition.onresult = async (event) => {
@@ -40,34 +48,25 @@ if (SpeechRecognition) {
         const text =
         event.results[0][0].transcript;
 
-        console.log("Heard:", text);
-
-        statusBox.innerText =
-        "You: " + text;
+        setStatus("Heard: " + text);
 
         await sendToJarvis(text);
 
     };
 
-    recognition.onerror = (e) => {
+    recognition.onerror = (event) => {
 
-        console.error(e);
-
-        statusBox.innerText =
-        "Mic Error: " + e.error;
+        setStatus(
+            "Mic Error: " + event.error
+        );
 
     };
 
     recognition.onend = () => {
 
-        console.log("Listening ended");
+        console.log("Recognition Ended");
 
     };
-
-} else {
-
-    statusBox.innerText =
-    "Speech Recognition Not Supported";
 
 }
 
@@ -75,8 +74,7 @@ async function sendToJarvis(message){
 
     try{
 
-        statusBox.innerText =
-        "Thinking...";
+        setStatus("Thinking...");
 
         const response =
         await fetch("/api/chat",{
@@ -94,12 +92,9 @@ async function sendToJarvis(message){
 
         const reply =
         data.reply ||
-        "Sorry dost.";
+        "No response";
 
-        console.log("Reply:", reply);
-
-        statusBox.innerText =
-        reply;
+        setStatus(reply);
 
         await speak(reply);
 
@@ -108,8 +103,9 @@ async function sendToJarvis(message){
 
         console.error(err);
 
-        statusBox.innerText =
-        "Chat Error";
+        setStatus(
+            "Chat Error"
+        );
 
     }
 
@@ -119,7 +115,13 @@ async function speak(text){
 
     try{
 
-        orb.classList.add("speaking");
+        orb.classList.add(
+            "speaking"
+        );
+
+        setStatus(
+            "Generating Voice..."
+        );
 
         const response =
         await fetch("/api/speech",{
@@ -135,7 +137,7 @@ async function speak(text){
         if(!response.ok){
 
             throw new Error(
-                "Speech API failed"
+                "Speech API Error"
             );
 
         }
@@ -143,16 +145,23 @@ async function speak(text){
         const blob =
         await response.blob();
 
-        console.log(
-            "Audio Size:",
-            blob.size
-        );
+        if(blob.size === 0){
+
+            throw new Error(
+                "Empty Audio"
+            );
+
+        }
 
         const url =
         URL.createObjectURL(blob);
 
         const audio =
         new Audio(url);
+
+        setStatus(
+            "Playing Voice..."
+        );
 
         await audio.play();
 
@@ -162,10 +171,13 @@ async function speak(text){
                 "speaking"
             );
 
-            statusBox.innerText =
-            "Tap mic and speak";
+            setStatus(
+                "Tap mic and speak"
+            );
 
-            URL.revokeObjectURL(url);
+            URL.revokeObjectURL(
+                url
+            );
 
         };
 
@@ -178,8 +190,9 @@ async function speak(text){
             "speaking"
         );
 
-        statusBox.innerText =
-        "Speech Error";
+        setStatus(
+            "Speech Error"
+        );
 
     }
 

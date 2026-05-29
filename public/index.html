@@ -563,7 +563,11 @@ alert("JS STARTED");
                     i++;
                     if (i >= reply.length) {
                         clearInterval(stream);
-                        setTimeout(() => { speak(reply); }, 300);
+                        alert("ABOUT TO SPEAK");
+
+setTimeout(() => {
+   speak(reply);
+}, 300);
                         send.disabled = false;
                     }
                 }, speed);

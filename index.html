@@ -1,58 +1,3 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Jarvis Main Console</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { background-color: #000; font-family: monospace; }
-    .arc-reactor { transition: all 0.5s ease; }
-    
-    @keyframes pulse-glow {
-      0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
-      50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
-    }
-    @keyframes spin-dashed {
-      to { transform: rotate(360deg); }
-    }
-    
-    .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
-    .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
-    .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
-  </style>
-</head>
-<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
-
-  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12">
-    
-    <div class="text-center w-full">
-      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK SYSTEMS INITIALIZED</div>
-      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS CORE CONSOLE</h1>
-      <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
-    </div>
-
-    <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
-      <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
-        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
-          <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
-          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO WAKE</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="w-full text-center max-h-24 overflow-y-auto px-4">
-      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM ONLINE // READY</p>
-    </div>
-
-    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div>LOC: MOBILE_IOS</div>
-      <div>AUDIO: NATIVE_SPEECH</div>
-      <div>POWER: OPTIMAL</div>
-    </div>
-
-  </div>
-
   <script>
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
@@ -64,6 +9,7 @@
     let isListening = false;
     let currentSpeechText = '';
     let silenceTimer = null;
+    let globalAudioPlayer = new Audio(); // Persistent player to handle Safari audio locks smoothly
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
@@ -94,10 +40,9 @@
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           
-          // Clear previous timer while user is actively talking
           clearTimeout(silenceTimer);
           
-          // ⏱️ Auto-submit after 1.5 seconds of absolute silence
+          // Auto-submit after 1.5 seconds of silence
           silenceTimer = setTimeout(() => {
             if (isListening && currentSpeechText.trim().length > 0) {
               try { recognition.stop(); } catch(e) {}
@@ -143,6 +88,14 @@
     }
 
     coreButton.addEventListener('click', () => {
+      // Stop ElevenLabs if speaking
+      if (!globalAudioPlayer.paused) {
+        globalAudioPlayer.pause();
+        resetUI();
+        return;
+      }
+
+      // Stop native fallback if speaking
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
@@ -155,11 +108,13 @@
         return;
       }
 
-      // 🔓 CLEAN Launch Loop: Open Mic first, then instantly seed the voice engine
       try {
         recognition.start();
         
-        // Pure Text-To-Speech silent seeding linked strictly to user click event
+        // Safari Audio Hack: Play a silent burst to unlock audio context on user click
+        globalAudioPlayer.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAAAD";
+        globalAudioPlayer.play().catch(() => {});
+
         const silentSeed = new SpeechSynthesisUtterance(' ');
         silentSeed.volume = 0;
         synth.speak(silentSeed);
@@ -186,7 +141,7 @@
         
         const data = await response.json();
         if (data.reply) {
-          speak(data.reply);
+          speak(data.reply, data.audio);
         } else {
           updateUI('idle', '🎙️', 'TAP TO WAKE', 'Jarvis core system returned empty data.');
         }
@@ -196,56 +151,76 @@
       }
     }
 
-  function speak(responseText) {
-  if (!synth) return;
-  
-  updateUI('speaking', '🔊', 'SPEAKING', responseText);
+    function speak(responseText, base64Audio) {
+      updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
-  synth.cancel();
-
-  const utterance = new SpeechSynthesisUtterance(responseText);
-  
-  const voices = synth.getVoices();
-  
-  // 🎯 THE HINGLISH JARVIS FILTER
-  // Yeh Safari se specifically Indian English (en-IN) ya Hindi (hi-IN) voice nikalega
-  // Taaki aapki Hinglish script ekdam clear, desi aur natural sound kare!
-  let jarvisVoice = voices.find(v => (v.lang === 'en-IN' || v.lang === 'hi-IN') && (v.name.includes('Premium') || v.name.includes('Siri'))) ||
-                    voices.find(v => v.lang === 'en-IN' || v.lang === 'hi-IN') ||
-                    voices.find(v => v.lang.startsWith('en-'));
-                    
-  if (jarvisVoice) {
-    utterance.voice = jarvisVoice;
-  }
-  
-  // 🎛️ VOICE CALIBRATION
-  utterance.volume = 1.0;
-  utterance.rate = 0.85;    // Insaano wali natural speed
-  utterance.pitch = 0.80;   // Halka sa deep tone
-
-  // 🔄 CONTINUOUS WAKE LOOP
-  utterance.onend = () => { 
-    resetUI(); 
-    
-    setTimeout(() => {
-      if (!isListening) {
+      // 1. ELEVENLABS PREMIUM VOICE PLAYBACK
+      if (base64Audio) {
         try {
-          recognition.start();
-        } catch(e) {
-          console.log("Mic auto-restart bypassed:", e);
+          globalAudioPlayer.src = `data:audio/mpeg;base64,${base64Audio}`;
+          
+          globalAudioPlayer.onended = () => {
+            resetUI(); 
+            restartMicLoop();
+          };
+
+          globalAudioPlayer.onerror = (e) => {
+            console.error("ElevenLabs playback error, using Native Fallback...", e);
+            fallbackToNativeSpeech(responseText);
+          };
+
+          globalAudioPlayer.play().catch(err => {
+            console.error("Safari blocked async play gesture token. Using Native Fallback...", err);
+            fallbackToNativeSpeech(responseText);
+          });
+          
+          return; // Exit function since ElevenLabs is handling it
+        } catch (err) {
+          console.error("ElevenLabs initialization crash, falling back...", err);
         }
       }
-    }, 500); 
-  };
 
-  utterance.onerror = () => { 
-    resetUI(); 
-  };
+      // 2. FALLBACK TO NATIVE SPEECH (If Elevenlabs is empty or fails)
+      fallbackToNativeSpeech(responseText);
+    }
 
-  synth.speak(utterance);
-}
+    function fallbackToNativeSpeech(responseText) {
+      if (!synth) return;
+      synth.cancel();
 
+      const utterance = new SpeechSynthesisUtterance(responseText);
+      const voices = synth.getVoices();
+      
+      let jarvisVoice = voices.find(v => (v.lang === 'en-IN' || v.lang === 'hi-IN') && (v.name.includes('Premium') || v.name.includes('Siri'))) ||
+                        voices.find(v => v.lang === 'en-IN' || v.lang === 'hi-IN') ||
+                        voices.find(v => v.lang.startsWith('en-'));
+                        
+      if (jarvisVoice) utterance.voice = jarvisVoice;
+      
+      utterance.volume = 1.0;
+      utterance.rate = 0.85;    
+      utterance.pitch = 0.80;   
 
+      utterance.onend = () => { 
+        resetUI(); 
+        restartMicLoop();
+      };
+
+      utterance.onerror = () => { resetUI(); };
+      synth.speak(utterance);
+    }
+
+    function restartMicLoop() {
+      setTimeout(() => {
+        if (!isListening) {
+          try {
+            recognition.start();
+          } catch(e) {
+            console.log("Mic auto-restart bypassed:", e);
+          }
+        }
+      }, 500);
+    }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
       coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border ` + `status-${statusClass}`;
@@ -266,5 +241,3 @@
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
   </script>
-</body>
-</html>

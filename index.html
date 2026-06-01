@@ -47,8 +47,8 @@
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div>LOC: MOBILE_IOS</div>
-      <div>AUDIO: JARVIS_ENGLISH</div>
-      <div>POWER: OPTIMAL</div>
+      <div>CORE: GPT_4O_MINI</div>
+      <div>MEMORY: ACTIVE_12X</div>
     </div>
 
   </div>
@@ -65,12 +65,15 @@
     let currentSpeechText = '';
     let silenceTimer = null;
 
+    // 🧠 COGNITIVE MEMORY ARRAY (Stores recent conversation history)
+    let conversationHistory = [];
+
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = true; 
       recognition.interimResults = true; 
-      recognition.lang = 'en-US'; // 🎯 Crisp English Listening
+      recognition.lang = 'en-US'; 
 
       recognition.onstart = () => {
         isListening = true;
@@ -95,7 +98,6 @@
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
           
-          // Auto-submit after 1.2 seconds of silence for crisp English response
           silenceTimer = setTimeout(() => {
             if (isListening && currentSpeechText.trim().length > 0) {
               try { recognition.stop(); } catch(e) {}
@@ -167,18 +169,34 @@
     });
 
     async function processSpeech(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Processing input...');
+      updateUI('thinking', '⚡', 'THINKING', 'Consulting database...');
+      
+      // 1. User ki baat Memory me push karo
+      conversationHistory.push({ role: 'user', content: text });
+      
+      // Memory check: Last 12 messages tak hi simit rakhein taaki response fast ho
+      if (conversationHistory.length > 12) {
+        conversationHistory.shift();
+      }
+
       try {
+        // 2. Poori 'history' ko backend par bhejo
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text })
+          body: JSON.stringify({ history: conversationHistory })
         });
         
         if (!response.ok) throw new Error(`Status: ${response.status}`);
         
         const data = await response.json();
         if (data.reply) {
+          // 3. Jarvis ka reply bhi Memory me push karo
+          conversationHistory.push({ role: 'assistant', content: data.reply });
+          if (conversationHistory.length > 12) {
+            conversationHistory.shift();
+          }
+          
           speak(data.reply);
         } else {
           updateUI('idle', '🎙️', 'TAP TO WAKE', 'Stark core returned no response.');
@@ -198,15 +216,10 @@
       const utterance = new SpeechSynthesisUtterance(responseText);
       const voices = synth.getVoices();
       
-      // 🎯 ULTRA-SMOOTH MALE/JARVIS ENGLISH VOICE FILTER
       let jarvisVoice = 
-        // 1. British Siri/Daniel (Ultimate Jarvis vibe)
         voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) ||
-        // 2. US Siri/Premium Male
         voices.find(v => v.lang === 'en-US' && v.name.includes('Siri')) ||
-        // 3. Premium/Enhanced English
         voices.find(v => v.lang.startsWith('en-') && (v.name.includes('Premium') || v.name.includes('Enhanced'))) ||
-        // 4. Any English standard
         voices.find(v => v.lang.startsWith('en-GB')) ||
         voices.find(v => v.lang.startsWith('en-US')) ||
         voices.find(v => v.lang.startsWith('en'));
@@ -215,10 +228,9 @@
         utterance.voice = jarvisVoice;
       }
       
-      // 🎛️ COLD & CRISP JARVIS CALIBRATION
       utterance.volume = 1.0;
-      utterance.rate = 1.0;   // Clean human speed
-      utterance.pitch = 0.92;  // Sophisticated slightly deep tone
+      utterance.rate = 1.0;   
+      utterance.pitch = 0.92;  
 
       utterance.onend = () => { 
         resetUI(); 

@@ -12,7 +12,27 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { message } = req.body;
+    // 🧠 Yahan hum sirf single message nahi, balki poori 'history' le rahe hain
+    const { history } = req.body; 
+
+    if (!history || !Array.isArray(history)) {
+      return res.status(400).json({ error: "Invalid history payload." });
+    }
+
+    // System prompt jo Jarvis ka character design karta hai
+    const systemMessage = {
+      role: "system",
+      content: 
+        "You are JARVIS, Atin's advanced and deeply loyal AI companion. " +
+        "You speak in a highly sophisticated, crisp, witty, and ultra-confident English tone. " +
+        "Always address him as 'sir' or 'boss' naturally. " +
+        "Use the provided conversation history to maintain context and remember what Atin told you earlier. " +
+        "Keep your responses extremely brief, punchy, and conversational (maximum 1-2 short sentences per turn). " +
+        "Never use any formatting like bolding, markdown stars, or bullet points."
+    };
+
+    // System prompt ko history ke sabse upar jodna
+    const messages = [systemMessage, ...history];
 
     const openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
@@ -22,18 +42,7 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: "gpt-4o-mini",
-        messages: [
-          {
-            role: "system",
-            content: 
-              "You are JARVIS, Atin's advanced and deeply loyal AI companion. " +
-              "You speak in a highly sophisticated, crisp, witty, and ultra-confident English tone (inspired by Marvel's Jarvis). " +
-              "Always address him as 'sir' or 'boss' naturally. " +
-              "Keep your responses extremely brief, punchy, and conversational (maximum 1-2 short sentences per turn). " +
-              "Never use any formatting like bolding, markdown stars, or bullet points. Speak seamlessly."
-          },
-          { role: "user", content: message }
-        ],
+        messages: messages,
         temperature: 0.7,
       }),
     });

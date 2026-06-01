@@ -47,7 +47,7 @@
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div>LOC: MOBILE_IOS</div>
-      <div>AUDIO: NATIVE_SPEECH</div>
+      <div>AUDIO: APPLE_PREMIUM</div>
       <div>POWER: OPTIMAL</div>
     </div>
 
@@ -64,7 +64,6 @@
     let isListening = false;
     let currentSpeechText = '';
     let silenceTimer = null;
-    let globalAudioPlayer = new Audio(); // Persistent player to handle Safari audio locks smoothly
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
@@ -143,14 +142,6 @@
     }
 
     coreButton.addEventListener('click', () => {
-      // Stop ElevenLabs if speaking
-      if (!globalAudioPlayer.paused) {
-        globalAudioPlayer.pause();
-        resetUI();
-        return;
-      }
-
-      // Stop native fallback if speaking
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
@@ -166,10 +157,7 @@
       try {
         recognition.start();
         
-        // Safari Audio Hack: Play a silent burst to unlock audio context on user click
-        globalAudioPlayer.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAAAD";
-        globalAudioPlayer.play().catch(() => {});
-
+        // Safari Audio Hack: Unlocks native audio stream on user tap
         const silentSeed = new SpeechSynthesisUtterance(' ');
         silentSeed.volume = 0;
         synth.speak(silentSeed);
@@ -196,7 +184,7 @@
         
         const data = await response.json();
         if (data.reply) {
-          speak(data.reply, data.audio);
+          speak(data.reply);
         } else {
           updateUI('idle', '🎙️', 'TAP TO WAKE', 'Jarvis core system returned empty data.');
         }
@@ -206,62 +194,47 @@
       }
     }
 
-    function speak(responseText, base64Audio) {
-      updateUI('speaking', '🔊', 'SPEAKING', responseText);
-
-      // 1. ELEVENLABS PREMIUM VOICE PLAYBACK
-      if (base64Audio) {
-        try {
-          globalAudioPlayer.src = `data:audio/mpeg;base64,${base64Audio}`;
-          
-          globalAudioPlayer.onended = () => {
-            resetUI(); 
-            restartMicLoop();
-          };
-
-          globalAudioPlayer.onerror = (e) => {
-            console.error("ElevenLabs playback error, using Native Fallback...", e);
-            fallbackToNativeSpeech(responseText);
-          };
-
-          globalAudioPlayer.play().catch(err => {
-            console.error("Safari blocked async play gesture token. Using Native Fallback...", err);
-            fallbackToNativeSpeech(responseText);
-          });
-          
-          return; 
-        } catch (err) {
-          console.error("ElevenLabs initialization crash, falling back...", err);
-        }
-      }
-
-      // 2. FALLBACK TO NATIVE SPEECH (If Elevenlabs is empty or fails)
-      fallbackToNativeSpeech(responseText);
-    }
-
-    function fallbackToNativeSpeech(responseText) {
+    function speak(responseText) {
       if (!synth) return;
-      synth.cancel();
+      synth.cancel(); // Purani speech ko interrupt karo
+
+      updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       const voices = synth.getVoices();
       
-      let jarvisVoice = voices.find(v => (v.lang === 'en-IN' || v.lang === 'hi-IN') && (v.name.includes('Premium') || v.name.includes('Siri'))) ||
-                        voices.find(v => v.lang === 'en-IN' || v.lang === 'hi-IN') ||
-                        voices.find(v => v.lang.startsWith('en-'));
+      // 🎯 SUPER-HUMAN JARVIS FILTER FOR SAFARI / iOS
+      let jarvisVoice = 
+        // 1. Indian English Siri (Best mix for casual Hinglish)
+        voices.find(v => v.lang === 'en-IN' && v.name.includes('Siri')) ||
+        // 2. Indian English Enhanced/Premium (Rishi / Ravi)
+        voices.find(v => v.lang === 'en-IN' && (v.name.includes('Premium') || v.name.includes('Enhanced'))) ||
+        // 3. Hindi Siri / Premium (Heera)
+        voices.find(v => v.lang === 'hi-IN' && (v.name.includes('Siri') || v.name.includes('Enhanced'))) ||
+        // 4. Fallbacks
+        voices.find(v => v.lang === 'en-IN') ||
+        voices.find(v => v.lang === 'hi-IN');
                         
-      if (jarvisVoice) utterance.voice = jarvisVoice;
+      if (jarvisVoice) {
+        utterance.voice = jarvisVoice;
+        console.log("Jarvis selected engine:", jarvisVoice.name);
+      }
       
+      // 🎛️ PREMIUM AUDIO TUNING
       utterance.volume = 1.0;
-      utterance.rate = 0.85;    
-      utterance.pitch = 0.80;   
+      utterance.rate = 0.95;  // Crisp natural speech speed
+      utterance.pitch = 1.0;   // Clean and clear tone
 
+      // Continuous wake loop
       utterance.onend = () => { 
         resetUI(); 
         restartMicLoop();
       };
 
-      utterance.onerror = () => { resetUI(); };
+      utterance.onerror = () => { 
+        resetUI(); 
+      };
+
       synth.speak(utterance);
     }
 

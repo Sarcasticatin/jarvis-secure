@@ -196,8 +196,9 @@
       }
     }
 
-    function speak(responseText) {
+  function speak(responseText) {
   if (!synth) return;
+  
   updateUI('speaking', '🔊', 'SPEAKING', responseText);
 
   synth.cancel();
@@ -205,14 +206,24 @@
   const utterance = new SpeechSynthesisUtterance(responseText);
   
   const voices = synth.getVoices();
-  const premiumVoice = voices.find(v => v.name.includes('Siri') || v.name.includes('Premium') || v.lang.startsWith('en-'));
-  if (premiumVoice) utterance.voice = premiumVoice;
   
+  // 🎯 THE HINGLISH JARVIS FILTER
+  // Yeh Safari se specifically Indian English (en-IN) ya Hindi (hi-IN) voice nikalega
+  // Taaki aapki Hinglish script ekdam clear, desi aur natural sound kare!
+  let jarvisVoice = voices.find(v => (v.lang === 'en-IN' || v.lang === 'hi-IN') && (v.name.includes('Premium') || v.name.includes('Siri'))) ||
+                    voices.find(v => v.lang === 'en-IN' || v.lang === 'hi-IN') ||
+                    voices.find(v => v.lang.startsWith('en-'));
+                    
+  if (jarvisVoice) {
+    utterance.voice = jarvisVoice;
+  }
+  
+  // 🎛️ VOICE CALIBRATION
   utterance.volume = 1.0;
-  utterance.rate = 1.05; 
-  utterance.pitch = 0.95; 
+  utterance.rate = 1.0;    // Insaano wali natural speed
+  utterance.pitch = 0.9;   // Halka sa deep tone
 
-  // 🔄 CONTINUOUS WAKE LOOP: Jab Jarvis bolna band karega
+  // 🔄 CONTINUOUS WAKE LOOP
   utterance.onend = () => { 
     resetUI(); 
     
@@ -224,7 +235,7 @@
           console.log("Mic auto-restart bypassed:", e);
         }
       }
-    }, 300); // 300ms ka chhota natural pause
+    }, 500); 
   };
 
   utterance.onerror = () => { 
@@ -233,6 +244,7 @@
 
   synth.speak(utterance);
 }
+
 
 
     function updateUI(statusClass, icon, statusText, subtitle) {

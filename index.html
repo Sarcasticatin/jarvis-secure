@@ -47,7 +47,7 @@
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div>LOC: MOBILE_IOS</div>
-      <div>AUDIO: APPLE_PREMIUM</div>
+      <div>AUDIO: JARVIS_ENGLISH</div>
       <div>POWER: OPTIMAL</div>
     </div>
 
@@ -70,12 +70,12 @@
       recognition = new SpeechRecognition();
       recognition.continuous = true; 
       recognition.interimResults = true; 
-      recognition.lang = 'hi-IN'; 
+      recognition.lang = 'en-US'; // 🎯 Crisp English Listening
 
       recognition.onstart = () => {
         isListening = true;
         currentSpeechText = '';
-        updateUI('listening', '🔴', 'LISTENING', 'Speak now, boss...');
+        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
       };
 
       recognition.onresult = (event) => {
@@ -93,16 +93,15 @@
         currentSpeechText = finalTranscript || interimTranscript;
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
-          
           clearTimeout(silenceTimer);
           
-          // Auto-submit after 1.5 seconds of silence
+          // Auto-submit after 1.2 seconds of silence for crisp English response
           silenceTimer = setTimeout(() => {
             if (isListening && currentSpeechText.trim().length > 0) {
               try { recognition.stop(); } catch(e) {}
               handleForceSubmit();
             }
-          }, 1500);
+          }, 1200);
         }
       };
 
@@ -112,7 +111,7 @@
           handleForceSubmit();
         } else {
           isListening = false;
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to try again.');
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to retry.');
         }
       };
       
@@ -122,7 +121,7 @@
         }
       };
     } else {
-      subtitleText.innerText = "Speech engine not supported on this browser profile.";
+      subtitleText.innerText = "Speech engine not supported.";
     }
 
     function handleForceSubmit() {
@@ -134,7 +133,7 @@
       }
 
       if (textToSend && textToSend.trim().length > 0) {
-        subtitleText.innerText = `You said: "${textToSend}"`;
+        subtitleText.innerText = `You: "${textToSend}"`;
         processSpeech(textToSend);
       } else {
         resetUI();
@@ -156,8 +155,6 @@
 
       try {
         recognition.start();
-        
-        // Safari Audio Hack: Unlocks native audio stream on user tap
         const silentSeed = new SpeechSynthesisUtterance(' ');
         silentSeed.volume = 0;
         synth.speak(silentSeed);
@@ -170,7 +167,7 @@
     });
 
     async function processSpeech(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Sending to Stark Core...');
+      updateUI('thinking', '⚡', 'THINKING', 'Processing input...');
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
@@ -178,80 +175,70 @@
           body: JSON.stringify({ message: text })
         });
         
-        if (!response.ok) {
-          throw new Error(`Server returned code: ${response.status}`);
-        }
+        if (!response.ok) throw new Error(`Status: ${response.status}`);
         
         const data = await response.json();
         if (data.reply) {
           speak(data.reply);
         } else {
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Jarvis core system returned empty data.');
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Stark core returned no response.');
         }
       } catch (err) {
         console.error(err);
-        updateUI('idle', '⚠️', 'ERROR', `CONN_FAILURE: ${err.message}`);
+        updateUI('idle', '⚠️', 'ERROR', `CONNECTION_ERROR: ${err.message}`);
       }
     }
 
     function speak(responseText) {
       if (!synth) return;
-      synth.cancel(); // Purani speech ko interrupt karo
+      synth.cancel(); 
 
-      updateUI('speaking', '🔊', 'SPEAKING', responseText);
+      updateUI('speaking', '🔊', 'JARVIS', responseText);
 
       const utterance = new SpeechSynthesisUtterance(responseText);
       const voices = synth.getVoices();
       
-      // 🎯 SUPER-HUMAN JARVIS FILTER FOR SAFARI / iOS
+      // 🎯 ULTRA-SMOOTH MALE/JARVIS ENGLISH VOICE FILTER
       let jarvisVoice = 
-        // 1. Indian English Siri (Best mix for casual Hinglish)
-        voices.find(v => v.lang === 'en-IN' && v.name.includes('Siri')) ||
-        // 2. Indian English Enhanced/Premium (Rishi / Ravi)
-        voices.find(v => v.lang === 'en-IN' && (v.name.includes('Premium') || v.name.includes('Enhanced'))) ||
-        // 3. Hindi Siri / Premium (Heera)
-        voices.find(v => v.lang === 'hi-IN' && (v.name.includes('Siri') || v.name.includes('Enhanced'))) ||
-        // 4. Fallbacks
-        voices.find(v => v.lang === 'en-IN') ||
-        voices.find(v => v.lang === 'hi-IN');
+        // 1. British Siri/Daniel (Ultimate Jarvis vibe)
+        voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) ||
+        // 2. US Siri/Premium Male
+        voices.find(v => v.lang === 'en-US' && v.name.includes('Siri')) ||
+        // 3. Premium/Enhanced English
+        voices.find(v => v.lang.startsWith('en-') && (v.name.includes('Premium') || v.name.includes('Enhanced'))) ||
+        // 4. Any English standard
+        voices.find(v => v.lang.startsWith('en-GB')) ||
+        voices.find(v => v.lang.startsWith('en-US')) ||
+        voices.find(v => v.lang.startsWith('en'));
                         
       if (jarvisVoice) {
         utterance.voice = jarvisVoice;
-        console.log("Jarvis selected engine:", jarvisVoice.name);
       }
       
-      // 🎛️ PREMIUM AUDIO TUNING
+      // 🎛️ COLD & CRISP JARVIS CALIBRATION
       utterance.volume = 1.0;
-      utterance.rate = 0.95;  // Crisp natural speech speed
-      utterance.pitch = 1.0;   // Clean and clear tone
+      utterance.rate = 1.0;   // Clean human speed
+      utterance.pitch = 0.92;  // Sophisticated slightly deep tone
 
-      // Continuous wake loop
       utterance.onend = () => { 
         resetUI(); 
         restartMicLoop();
       };
 
-      utterance.onerror = () => { 
-        resetUI(); 
-      };
-
+      utterance.onerror = () => { resetUI(); };
       synth.speak(utterance);
     }
 
     function restartMicLoop() {
       setTimeout(() => {
         if (!isListening) {
-          try {
-            recognition.start();
-          } catch(e) {
-            console.log("Mic auto-restart bypassed:", e);
-          }
+          try { recognition.start(); } catch(e) {}
         }
-      }, 500);
+      }, 400);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
-      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border ` + `status-${statusClass}`;
+      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
@@ -263,8 +250,8 @@
       coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
-      if(!subtitleText.innerText.startsWith('You said:')) {
-        subtitleText.innerText = 'TAP CORE TO COMMUNICATE';
+      if(!subtitleText.innerText.startsWith('You:')) {
+        subtitleText.innerText = 'JARVIS ONLINE // READY';
       }
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }

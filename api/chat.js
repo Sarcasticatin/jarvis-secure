@@ -1,6 +1,6 @@
 // 📱 MOBILE BYPASS: Agar Vercel me environment variable daalne me dikkat hai,
 // toh apni 'tvly-...' wali key niche quotes "" ke andar paste kar do.
-const TAVILY_HARDCODED_KEY = "YOUR_TAVILY_API_KEY_HERE";
+const TAVILY_HARDCODED_KEY = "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";
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

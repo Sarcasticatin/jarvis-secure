@@ -3,7 +3,8 @@ const TAVILY_HARDCODED_KEY = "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
 const UPSTASH_REDIS_REST_URL = "https://subtle-gopher-87820.upstash.io";
 const UPSTASH_REDIS_REST_TOKEN = "gQAAAAAAAVcMAAIgcDJkZmJmOWUyMWQxYzI0MjMyOWZlMGMwZTQzMGUwZmRmMg";
 const GITHUB_HARDCODED_TOKEN = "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"; 
-const GITHUB_HARDCODED_REPO = "";  
+const GITHUB_HARDCODED_REPO = "Sarcasticatin/jarvis-secure
+";  
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

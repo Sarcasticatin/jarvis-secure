@@ -1,4 +1,4 @@
-// 📱 APNI TAVILY KEY IDHAR DHYAN SE DAALO
+// 📱 APNI TAVILY KEY IDHAR DHYAN SE RE-PASTE KAR DENA BHAI
 const TAVILY_HARDCODED_KEY = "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";
 
 export default async function handler(req, res) {
@@ -25,9 +25,21 @@ export default async function handler(req, res) {
       return res.status(200).json({ reply: "System Error: Key missing." });
     }
 
+    // ⏱️ LIVE CLOCK ENGINE: Har request par accurate India (IST) time calculate hoga
+    const currentISTDateTime = new Date().toLocaleString("en-US", {
+      timeZone: "Asia/Kolkata",
+      dateStyle: "full",
+      timeStyle: "short"
+    });
+
+    // System prompt me time inject kar diya taaki Jarvis ko hamesha current time pata ho
     const systemMessage = {
       role: "system",
-      content: "You are JARVIS, Atin's advanced AI companion. Speak in a crisp, witty, ultra-confident British English tone. Always address him as 'sir' or 'boss'. Keep it to 1-2 short sentences maximum. No markdown."
+      content: `You are JARVIS, Atin's advanced AI companion. Speak in a crisp, witty, ultra-confident British English tone. ` +
+               `Always address him as 'sir' or 'boss'. ` +
+               `CRITICAL INFO: The current date and time in Atin's location (India) is EXACTLY: ${currentISTDateTime}. ` +
+               `If he asks for the time, date, or day, reply instantly using this info without triggering a web search. ` +
+               `For other real-time info, use web search. Keep responses to 1-2 short sentences max. No markdown.`
     };
 
     let messages = [systemMessage, ...history];
@@ -36,7 +48,7 @@ export default async function handler(req, res) {
       type: "function",
       function: {
         name: "web_search",
-        description: "Search the live internet for real-time information, breaking news, weather, or current events.",
+        description: "Search the live internet for real-time information, breaking news, weather, or current events. Do NOT use for basic current time/date queries.",
         parameters: {
           type: "object",
           properties: { query: { type: "string", description: "Search query" } },

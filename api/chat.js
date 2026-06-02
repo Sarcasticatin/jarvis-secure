@@ -1,5 +1,4 @@
-// 📱 MOBILE BYPASS: Agar Vercel me environment variable daalne me dikkat hai,
-// toh apni 'tvly-...' wali key niche quotes "" ke andar paste kar do.
+// 📱 APNI TAVILY KEY IDHAR DHYAN SE DAALO
 const TAVILY_HARDCODED_KEY = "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";
 
 export default async function handler(req, res) {
@@ -10,34 +9,25 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
-
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
     const { history } = req.body; 
-
     if (!history || !Array.isArray(history)) {
       return res.status(400).json({ error: "Invalid history payload." });
     }
 
-    // 🔒 Pehle Vercel ke dashboard wali key check karega, agar wo nahi mili toh hardcoded key use karega
     const activeTavilyKey = process.env.TAVILY_API_KEY || TAVILY_HARDCODED_KEY;
 
-    if (!activeTavilyKey || activeTavilyKey.includes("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")) {
-      return res.status(500).json({ error: "Jarvis search core missing API Key." });
+    if (!activeTavilyKey || activeTavilyKey.includes("YOUR_TAVILY_API_KEY_HERE")) {
+      return res.status(200).json({ reply: "System Error: Key missing." });
     }
 
     const systemMessage = {
       role: "system",
-      content: 
-        "You are JARVIS, Atin's advanced and deeply loyal AI companion. " +
-        "You speak in a highly sophisticated, crisp, witty, and ultra-confident English tone. " +
-        "Always address him as 'sir' or 'boss' naturally. " +
-        "Use the provided conversation history and live web search results to give extremely accurate, up-to-date answers. " +
-        "Keep your responses extremely brief, punchy, and conversational (maximum 1-2 short sentences per turn). " +
-        "Never use any formatting like bolding, markdown stars, or bullet points. Speak seamlessly."
+      content: "You are JARVIS, Atin's advanced AI companion. Speak in a crisp, witty, ultra-confident British English tone. Always address him as 'sir' or 'boss'. Keep it to 1-2 short sentences maximum. No markdown."
     };
 
     let messages = [systemMessage, ...history];
@@ -46,18 +36,15 @@ export default async function handler(req, res) {
       type: "function",
       function: {
         name: "web_search",
-        description: "Search the live internet for real-time information, breaking news, weather, sports scores, current events, or up-to-date tech facts.",
+        description: "Search the live internet for real-time information, breaking news, weather, or current events.",
         parameters: {
           type: "object",
-          properties: {
-            query: { type: "string", description: "The precise search query to look up on the live web." }
-          },
+          properties: { query: { type: "string", description: "Search query" } },
           required: ["query"]
         }
       }
     }];
 
-    // First Call: Ask GPT if it needs to search the web
     let openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -69,7 +56,7 @@ export default async function handler(req, res) {
         messages: messages,
         tools: tools,
         tool_choice: "auto",
-        temperature: 0.6,
+        temperature: 0.4,
       }),
     });
 
@@ -77,34 +64,34 @@ export default async function handler(req, res) {
     let messageOut = data.choices?.[0]?.message;
 
     if (!messageOut) {
-      return res.status(500).json({ error: "OpenAI core breakdown." });
+      return res.status(200).json({ reply: "Core Error: OpenAI failed." });
     }
 
-    // AGENT LOOP: Check if GPT wants to trigger Tavily Search
     if (messageOut.tool_calls && messageOut.tool_calls.length > 0) {
       const toolCall = messageOut.tool_calls[0];
       
       if (toolCall.function.name === "web_search") {
         const args = JSON.parse(toolCall.function.arguments);
-        const searchQuery = args.query;
-
-        // Executing Tavily Live Search
+        
         const tavilyResponse = await fetch("https://api.tavily.com/search", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            api_key: activeTavilyKey, // Using the active key here
-            query: searchQuery,
-            search_depth: "basic",
-            include_answer: false
+            api_key: activeTavilyKey,
+            query: args.query,
+            search_depth: "basic"
           })
         });
 
         const tavilyData = await tavilyResponse.json();
         
+        if (tavilyData.detail) {
+          return res.status(200).json({ reply: "Tavily key authentication failed, sir." });
+        }
+
         const searchResultsText = tavilyData.results && tavilyData.results.length > 0
-          ? tavilyData.results.map(r => `- ${r.title}: ${r.content}`).join("\n")
-          : "No relevant live web search results found.";
+          ? tavilyData.results.map(r => r.content).join("\n")
+          : "No live web results found.";
 
         messages.push(messageOut); 
         messages.push({
@@ -114,7 +101,6 @@ export default async function handler(req, res) {
           content: searchResultsText
         });
 
-        // Second Call: Give search data to GPT
         const secondResponse = await fetch("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: {
@@ -124,20 +110,18 @@ export default async function handler(req, res) {
           body: JSON.stringify({
             model: "gpt-4o-mini",
             messages: messages,
-            temperature: 0.5,
+            temperature: 0.4,
           }),
         });
 
         const secondData = await secondResponse.json();
-        const replyText = secondData.choices?.[0]?.message?.content;
-        return res.status(200).json({ reply: replyText || "Search completed, but core failed to synthesize speech." });
+        return res.status(200).json({ reply: secondData.choices?.[0]?.message?.content || "Core failed to respond." });
       }
     }
 
     return res.status(200).json({ reply: messageOut.content });
 
   } catch (error) {
-    console.error("Backend Error:", error);
-    return res.status(500).json({ error: "Jarvis search core integration lost." });
+    return res.status(200).json({ reply: "System error occurred, boss." });
   }
 }

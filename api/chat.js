@@ -4,7 +4,7 @@ const UPSTASH_REDIS_REST_URL = "https://subtle-gopher-87820.upstash.io";
 const UPSTASH_REDIS_REST_TOKEN = "gQAAAAAAAVcMAAIgcDJkZmJmOWUyMWQxYzI0MjMyOWZlMGMwZTQzMGUwZmRmMg";
 const GITHUB_HARDCODED_TOKEN = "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"; 
 const GITHUB_HARDCODED_REPO = "Sarcasticatin/jarvis-secure
-";  
+"; 
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -21,6 +21,9 @@ export default async function handler(req, res) {
     }
 
     const latestUserMessage = frontendHistory[frontendHistory.length - 1];
+    if (!latestUserMessage || !latestUserMessage.content) {
+      return res.status(200).json({ reply: "Awaiting your input, sir." });
+    }
     const userText = latestUserMessage.content.toLowerCase().trim();
 
     const activeTavilyKey = process.env.TAVILY_API_KEY || TAVILY_HARDCODED_KEY;
@@ -43,39 +46,48 @@ export default async function handler(req, res) {
                `CRITICAL INFO: Current India Date/Time is: ${currentISTDateTime}. Respond within 1-2 short sentences max. No markdown.`
     };
 
-    // 1. 🧠 LOAD LONG-TERM MEMORY & CHECK FOR PENDING UPDATES
+    // 1. 🧠 LOAD LONG-TERM MEMORY & CHECK FOR PENDING UPDATES (Safely)
     let cloudHistory = [];
     let pendingUpdate = null;
 
     try {
-      // Fetch History
+      // Safe Redis Get for History
       const redisGetRes = await fetch(redisUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${redisToken}` },
         body: JSON.stringify(["GET", "jarvis_permanent_memory"])
       });
-      const redisGetData = await redisGetRes.json();
-      if (redisGetData.result) cloudHistory = JSON.parse(redisGetData.result);
+      if (redisGetRes.ok) {
+        const redisGetData = await redisGetRes.json();
+        if (redisGetData && redisGetData.result) {
+          cloudHistory = JSON.parse(redisGetData.result);
+        }
+      }
 
-      // Fetch Pending Code Update Status
+      // Safe Redis Get for Pending Code
       const redisPendingRes = await fetch(redisUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${redisToken}` },
         body: JSON.stringify(["GET", "jarvis_pending_code"])
       });
-      const redisPendingData = await redisPendingRes.json();
-      if (redisPendingData.result) pendingUpdate = JSON.parse(redisPendingData.result);
-
+      if (redisPendingRes.ok) {
+        const redisPendingData = await redisPendingRes.json();
+        if (redisPendingData && redisPendingData.result) {
+          pendingUpdate = JSON.parse(redisPendingData.result);
+        }
+      }
     } catch (dbErr) {
-      console.error("Database read error:", dbErr);
+      console.error("Database read isolation triggered:", dbErr);
     }
+
+    // Ensure cloudHistory is always an array
+    if (!Array.isArray(cloudHistory)) cloudHistory = [];
 
     // 2. 🛡️ SAFETY CHECK: USER CONFIRMATION HANDLING
     const confirmationWords = ["yes", "confirm", "go ahead", "do it", "sahi hai", "haan"];
     const cancellationWords = ["no", "cancel", "stop", "mat karo", "nahin"];
 
     if (pendingUpdate && (confirmationWords.includes(userText) || userText.includes("yes"))) {
-      // User said YES -> Execute the saved pending update
       try {
         const { file_path, new_code, commit_message } = pendingUpdate;
 
@@ -83,7 +95,7 @@ export default async function handler(req, res) {
           headers: { "Authorization": `token ${githubToken}`, "User-Agent": "Jarvis-Stark-Core" }
         });
         const shaData = await shaResponse.json();
-        const currentSha = shaData.sha;
+        const currentSha = shaData ? shaData.sha : null;
         const base64Code = Buffer.from(new_code).toString("base64");
 
         const githubPutRes = await fetch(`https://api.github.com/repos/${githubRepo}/contents/${file_path}`, {
@@ -92,43 +104,51 @@ export default async function handler(req, res) {
           body: JSON.stringify({ message: commit_message, content: base64Code, sha: currentSha || undefined })
         });
 
-        // Clear the pending update from Redis since it's executed
-        await fetch(redisUrl, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${redisToken}` },
-          body: JSON.stringify(["DEL", "jarvis_pending_code"])
-        });
+        // Clean up pending memory
+        try {
+          await fetch(redisUrl, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${redisToken}` },
+            body: JSON.stringify(["DEL", "jarvis_pending_code"])
+          });
+        } catch (e) {}
 
         let replyText = githubPutRes.ok 
           ? "Mainframe successfully patched, sir. The new configuration is now live on GitHub." 
           : "GitHub rejected the handshake, boss. Write protocols failed.";
 
-        // Update cloud history
         cloudHistory.push(latestUserMessage);
         cloudHistory.push({ role: "assistant", content: replyText });
         if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
-        await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory)]) });
+        
+        try {
+          await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory)]) });
+        } catch (e) {}
 
         return res.status(200).json({ reply: replyText });
 
       } catch (gitErr) {
-        return res.status(200).json({ reply: "Apologies boss, terminal fault in repository deployment." });
+        return res.status(200).json({ reply: "Apologies boss, terminal fault in repository deployment layers." });
       }
     } 
     
     if (pendingUpdate && (cancellationWords.includes(userText) || userText.includes("no"))) {
-      // User said NO -> Clear the pending modification
-      await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["DEL", "jarvis_pending_code"]) });
-      let replyText = "Understood, boss. Modification sequence aborted. Mainframe remains untouched.";
+      try {
+        await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["DEL", "jarvis_pending_code"]) });
+      } catch (e) {}
       
+      let replyText = "Understood, boss. Modification sequence aborted. Mainframe remains untouched.";
       cloudHistory.push(latestUserMessage);
       cloudHistory.push({ role: "assistant", content: replyText });
-      await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory)]) });
+      
+      try {
+        await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory)]) });
+      } catch (e) {}
       
       return res.status(200).json({ reply: replyText });
     }
 
-    // Standard Flow (If no confirmation was pending)
+    // Standard Flow
     cloudHistory.push(latestUserMessage);
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
     let messages = [systemMessage, ...cloudHistory];
@@ -182,7 +202,7 @@ export default async function handler(req, res) {
           body: JSON.stringify({ api_key: activeTavilyKey, query: args.query, search_depth: "basic" })
         });
         const tavilyData = await tavilyResponse.json();
-        const searchResultsText = tavilyData.results && tavilyData.results.length > 0 ? tavilyData.results.map(r => r.content).join("\n") : "No results.";
+        const searchResultsText = tavilyData.results && tavilyData.results.length > 0 ? tavilyData.results.map(r => r.content).join("\n") : "No live web results found.";
 
         messages.push(messageOut); 
         messages.push({ role: "tool", tool_call_id: toolCall.id, name: "web_search", content: searchResultsText });
@@ -193,19 +213,21 @@ export default async function handler(req, res) {
           body: JSON.stringify({ model: "gpt-4o-mini", messages: messages, temperature: 0.4 }),
         });
         const secondData = await secondResponse.json();
-        finalReply = secondData.choices?.[0]?.message?.content || "Core error.";
+        finalReply = secondData.choices?.[0]?.message?.content || "Core failed to synthesize speech.";
       }
 
-      // CODE UPDATE TOOL (Saves to Redis instead of pushing directly)
+      // CODE UPDATE TOOL (Saves to Redis buffer safely)
       if (toolCall.function.name === "update_code") {
-        // Save to Redis temporary buffer
-        await fetch(redisUrl, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${redisToken}` },
-          body: JSON.stringify(["SET", "jarvis_pending_code", JSON.stringify(args)])
-        });
-
-        finalReply = `I have generated the patch for '${args.file_path}', sir. Awaiting your authorization code or confirmation to commit it to GitHub. Shall I proceed?`;
+        try {
+          await fetch(redisUrl, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${redisToken}` },
+            body: JSON.stringify(["SET", "jarvis_pending_code", JSON.stringify(args)])
+          });
+          finalReply = `I have generated the patch for '${args.file_path}', sir. Awaiting your authorization code or confirmation to commit it to GitHub. Shall I proceed?`;
+        } catch (redisErr) {
+          finalReply = "Mainframe buffer failed to secure the patch temporarily, sir.";
+        }
       }
     } else {
       finalReply = messageOut?.content || "No response generated, sir.";
@@ -215,12 +237,16 @@ export default async function handler(req, res) {
     if (finalReply) {
       cloudHistory.push({ role: "assistant", content: finalReply });
       if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
-      await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory)]) });
+      try {
+        await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory)]) });
+      } catch (dbSaveErr) {}
     }
 
     return res.status(200).json({ reply: finalReply });
 
   } catch (error) {
+    console.error("Fatal exception captured:", error);
     return res.status(200).json({ reply: "System error in Stark cognitive core, boss." });
   }
 }
+

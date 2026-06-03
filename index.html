@@ -3,36 +3,34 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Jarvis Main Console</title>
+  <title>Jarvis Core</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="JARVIS">
+  
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background-color: #000; font-family: monospace; }
     .arc-reactor { transition: all 0.5s ease; }
     
     @keyframes pulse-glow {
-      0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
+      0%, 100__ { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
       50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
     }
-    @keyframes spin-dashed {
-      to { transform: rotate(360deg); }
-    }
+    @keyframes spin-dashed { to { transform: rotate(360deg); } }
     
     .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
     .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
     .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
   </style>
 </head>
-<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none relative">
-
-  <video id="iosWakeVideo" loop playsinline muted class="fixed inset-0 w-full h-full object-cover pointer-events-none" style="opacity: 0.02; z-index: 0;">
-    <source src="data:video/mp4;base64,AAAAHGZ0eXBtcDQyAAAAAG1wNDJpc29tYXZjMQAAAzVkYXRhAAAAAAAAAAAAAAAAAAACN21vb3YAAABsbXZoZAAAAADhu4gA4buIAAAOQAAAFkEAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAGGZyZWUAAAAGdHJhawAAAFx0a2hkAAAAAuG7iADhu4gAAAABAAAAAAAFkAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAFtdWRpYQAAACxtZGhkAAAAAOG7iADhu4gAAB1GAAAnEAFVf0AAACFoZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAVxtaW5mAAAAEHZtYmhkAAAAAAAQAAAAEGRpbmYAAAAcdXVyZgAAAABYY3JlZgAAAAAAdXJsIAAAAAEAAAEVc3RibAAAAGZzdHNkAAAAAAAAAAEAAABWZXZjMQAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAGAAwACgAAAAAABjxAAAAAAHhu4gA6buIAADgAAABAAEAAgADAAAAGGJmcmEAAAAAAAAAAAAAAAAGY2xyZgAAAAVjb2xyAAAAGGNwcmYAAAAAAG1kYXQAAAA=" type="video/mp4">
-  </video>
+<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
 
   <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
     
     <div class="text-center w-full">
-      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK SYSTEMS INITIALIZED</div>
-      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS CORE CONSOLE</h1>
+      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL ACTIVATED</div>
+      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS MAIN CORE</h1>
       <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
     </div>
 
@@ -40,75 +38,26 @@
       <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
         <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
           <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
-          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO WAKE</span>
+          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO START</span>
         </div>
       </div>
     </div>
 
     <div class="w-full text-center max-h-24 overflow-y-auto px-4">
-      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM ONLINE // READY</p>
+      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
     </div>
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div id="wlStatus" class="text-cyan-500/70 font-bold">HYBRID LOCK: READY 💤</div>
-      <div>CORE: GPT_4O_MINI</div>
-      <div>AUDIO_VOIP: ACTIVE 🛰️</div>
+      <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
+      <div>MODE: PWA_READY</div>
+      <div>LOOP: UNLIMITED 🔄</div>
     </div>
 
   </div>
 
   <script>
     let wakeLock = null;
-    let audioCtx = null;
     const wlStatus = document.getElementById('wlStatus');
-    const iosWakeVideo = document.getElementById('iosWakeVideo');
-
-    // 🔊 AUDIO CONTEXT KEEPER (VoIP Bypass Trick)
-    function initAudioKeepAlive() {
-      if (!audioCtx) {
-        try {
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          
-          // Ek silent oscillator stream banate hain jo hardware mixer ko sone nahi degi
-          const oscillator = audioCtx.createOscillator();
-          const gainNode = audioCtx.createGain();
-          
-          oscillator.type = 'sine';
-          oscillator.frequency.value = 440; 
-          gainNode.gain.value = 0.000001; // Insaan ko sunai nahi dega, par iOS hardware busy rahega
-          
-          oscillator.connect(gainNode);
-          gainNode.connect(audioCtx.destination);
-          oscillator.start();
-          
-          console.log("[AUDIO] VoIP Keep-Alive channel established.");
-        } catch (e) {
-          console.log("[AUDIO] Context block pass.");
-        }
-      } else if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
-    }
-
-    // 🔒 NATIVE WAKE LOCK RESUSCITATOR
-    async function requestNativeWakeLock() {
-      if ('wakeLock' in navigator) {
-        try {
-          wakeLock = await navigator.wakeLock.request('screen');
-          wlStatus.innerText = "HYBRID LOCK: PROTECTED 🔥";
-          wlStatus.className = "text-green-400 font-bold animate-pulse";
-          
-          // Agar kisi wajah se drop ho, toh bina timer ke auto-regrab karega
-          wakeLock.addEventListener('release', () => {
-            wakeLock = null;
-            if (isListening) requestNativeWakeLock();
-          });
-        } catch (err) { 
-          console.log("Native wake lock rejected."); 
-        }
-      }
-    }
-
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
@@ -121,17 +70,40 @@
     let silenceTimer = null;
     let conversationHistory = [];
 
+    // 🔒 UNBREAKABLE NATIVE WAKE LOCK (Optimized for PWA mode)
+    async function acquireWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wlStatus.innerText = "STARK SHIELD: ENFORCED 🛡️";
+          wlStatus.className = "text-green-400 font-bold animate-pulse";
+          
+          wakeLock.addEventListener('release', () => {
+            wakeLock = null;
+            // Agar system active hai aur lock release hua, toh instantly re-grab karo
+            if (isListening) acquireWakeLock();
+          });
+        } catch (err) {
+          console.log("WakeLock pending user gesture...");
+        }
+      } else {
+        wlStatus.innerText = "SHIELD: WEB_LOCK UNSUPPORTED";
+      }
+    }
+
+    // Speech Recognition Setup
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = true; 
-      recognition.interimResults = true; 
-      recognition.lang = 'en-US'; 
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
 
       recognition.onstart = () => {
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+        acquireWakeLock(); // Har loop start par lock ko secure karo
       };
 
       recognition.onresult = (event) => {
@@ -139,11 +111,8 @@
         let finalTranscript = '';
         
         for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
-          } else {
-            interimTranscript += event.results[i][0].transcript;
-          }
+          if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
+          else interimTranscript += event.results[i][0].transcript;
         }
         
         currentSpeechText = finalTranscript || interimTranscript;
@@ -160,22 +129,22 @@
         }
       };
 
-      recognition.onerror = (e) => { 
+      recognition.onerror = (e) => {
         console.error("Mic error:", e);
         if (currentSpeechText.trim().length > 0) {
           handleForceSubmit();
         } else {
           isListening = false;
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Re-centering audio stream...');
-          restartMicLoop(); 
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Stream interrupted. Re-arming...');
+          restartMicLoop();
         }
       };
       
-      recognition.onend = () => { 
+      recognition.onend = () => {
         if (isListening) {
           handleForceSubmit();
         } else {
-          restartMicLoop(); 
+          restartMicLoop();
         }
       };
     }
@@ -193,18 +162,12 @@
         processSpeech(textToSend);
       } else {
         resetUI();
-        restartMicLoop(); 
+        restartMicLoop();
       }
     }
 
-    // ⚡ USER CLICK EVENT (The only place where media can trigger safely)
     coreButton.addEventListener('click', () => {
-      initAudioKeepAlive();      // Trigger Audio Pipeline
-      requestNativeWakeLock();   // Trigger Screen Pipeline
-      
-      if (iosWakeVideo && iosWakeVideo.paused) {
-        iosWakeVideo.play().catch(() => {}); // Trigger Video Pipeline (No loops or timers inside)
-      }
+      acquireWakeLock(); // Direct user action touch trigger
       
       if (synth && synth.speaking) {
         synth.cancel();
@@ -221,6 +184,7 @@
 
       try {
         recognition.start();
+        // Native iOS audio bypass seed
         const silentSeed = new SpeechSynthesisUtterance(' ');
         silentSeed.volume = 0;
         synth.speak(silentSeed);
@@ -233,9 +197,8 @@
     });
 
     async function processSpeech(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Consulting database...');
+      updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
       conversationHistory.push({ role: 'user', content: text });
-      
       if (conversationHistory.length > 12) conversationHistory.shift();
 
       try {
@@ -246,18 +209,17 @@
         });
         
         if (!response.ok) throw new Error(`Status: ${response.status}`);
-        
         const data = await response.json();
+        
         if (data.reply) {
           conversationHistory.push({ role: 'assistant', content: data.reply });
           if (conversationHistory.length > 12) conversationHistory.shift();
           speak(data.reply);
         } else {
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'No response.');
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'No response received.');
           restartMicLoop();
         }
       } catch (err) {
-        console.error(err);
         updateUI('idle', '⚠️', 'ERROR', `ERROR: ${err.message}`);
         restartMicLoop();
       }
@@ -265,34 +227,24 @@
 
     function speak(responseText) {
       if (!synth) return;
-      synth.cancel(); 
+      synth.cancel();
 
       updateUI('speaking', '🔊', 'JARVIS', responseText);
-
       const utterance = new SpeechSynthesisUtterance(responseText);
       const voices = synth.getVoices();
       
       let jarvisVoice = 
         voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) ||
         voices.find(v => v.lang === 'en-US' && v.name.includes('Siri')) ||
-        voices.find(v => v.lang.startsWith('en-GB')) ||
-        voices.find(v => v.lang.startsWith('en-US'));
+        voices.find(v => v.lang.startsWith('en-GB'));
                         
       if (jarvisVoice) utterance.voice = jarvisVoice;
-      
       utterance.volume = 1.0;
       utterance.rate = 1.0;   
       utterance.pitch = 0.92;  
 
-      utterance.onend = () => { 
-        resetUI(); 
-        restartMicLoop();
-      };
-
-      utterance.onerror = () => { 
-        resetUI(); 
-        restartMicLoop();
-      };
+      utterance.onend = () => { resetUI(); restartMicLoop(); };
+      utterance.onerror = () => { resetUI(); restartMicLoop(); };
       
       synth.speak(utterance);
     }
@@ -300,16 +252,13 @@
     function restartMicLoop() {
       setTimeout(() => {
         if (!isListening) {
-          try { 
-            recognition.start(); 
-            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-          } catch(e) {}
+          try { recognition.start(); } catch(e) {}
         }
       }, 300);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
-      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass} relative z-20`;
+      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
@@ -318,7 +267,7 @@
     }
 
     function resetUI() {
-      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)] relative z-20";
+      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
       if(!subtitleText.innerText.startsWith('You:')) {
@@ -327,37 +276,20 @@
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-    function jarvisSpeak(text) {
-      if ('speechSynthesis' in window) {
-        const utterance = new SpeechSynthesisUtterance(text);
-        window.speechSynthesis.speak(utterance);
-      }
-    }
-
-    // Poke Engine Loop (Cleaned up from breaking video calls)
+    // Poke / Keep-Alive Heartbeat
     setInterval(async () => {
       try {
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-        const response = await fetch('/api/chat', {
+        acquireWakeLock();
+        await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ type: 'poke' }) 
         });
-        const data = await response.json();
-        if (data && data.speak) {
-          if (typeof subtitleText !== 'undefined') {
-            subtitleText.innerText = data.speak;
-          }
-          jarvisSpeak(data.speak); 
-        }
-      } catch (err) { console.log("Poke loop rest..."); }
-    }, 30000);
+      } catch (err) {}
+    }, 25000);
 
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-            requestNativeWakeLock();
-        }
+      if (document.visibilityState === 'visible') acquireWakeLock();
     });
   </script>
 </body>

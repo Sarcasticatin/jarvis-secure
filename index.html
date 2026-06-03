@@ -54,6 +54,18 @@
   </div>
 
   <script>
+  let wakeLock = null;
+async function requestWakeLock() {
+    try {
+        if ('wakeLock' in navigator) {
+            wakeLock = await navigator.wakeLock.request('screen');
+            console.log("Jarvis Mode: Screen Lock Disabled! 🚀");
+        }
+    } catch (err) {
+        console.log("Wake Lock Error: " + err.message);
+    }
+}
+
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
@@ -142,7 +154,8 @@
       }
     }
 
-    coreButton.addEventListener('click', () => {
+    coreButton.addEventListener('click',async () => {
+      await requestWakeLock ();
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
@@ -315,6 +328,13 @@ setInterval(async () => {
   }
 }, 30000); // 30000ms = 30 Seconds
 
+
+    document.addEventListener('visibilitychange', async () => {
+        if (wakeLock !== null && document.visibilityState === 'visible') {
+            await requestWakeLock();
+        }
+    });
+    // ---------------------------------------
 
   </script>
 </body>

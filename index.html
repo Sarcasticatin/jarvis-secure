@@ -55,25 +55,56 @@
 
   <script>
     let wakeLock = null;
+    let videoInterval = null;
     const wlStatus = document.getElementById('wlStatus');
     
-    // Live Diagnostics waala function
+    // Method 1: Native WakeLock
     async function requestWakeLock() {
         try {
             if ('wakeLock' in navigator) {
                 wakeLock = await navigator.wakeLock.request('screen');
-                wlStatus.innerText = "WL: ACTIVE 🚀";
+                wlStatus.innerText = "JARVIS LOCK: ACTIVE 🚀";
                 wlStatus.className = "text-green-400 font-bold animate-pulse";
-                console.log("Jarvis Mode: Screen Lock Disabled!");
             } else {
                 wlStatus.innerText = "WL: NO_HTTPS ❌";
-                wlStatus.className = "text-amber-500 font-bold";
             }
         } catch (err) {
-            console.log("Wake Lock Error: " + err.message);
-            // Agar low power mode hoga toh yahan pata chal jayega
-            wlStatus.innerText = "WL: BLOCKED ⚠️";
-            wlStatus.className = "text-red-500 font-bold";
+            console.log("WakeLock Error, falling back to Video...");
+        }
+    }
+
+    // Method 2: iOS Bulletproof Invisible Video Hack
+    function startCanvasVideoWakeLock() {
+        try {
+            if (videoInterval) return; // Pehle se chal raha hai toh dubara nahi chalana
+            
+            const canvas = document.createElement('canvas');
+            canvas.width = 2;
+            canvas.height = 2;
+            const ctx = canvas.getContext('2d');
+            
+            // Canvas se 5 FPS ki live video stream banao
+            const stream = canvas.captureStream(5); 
+            const video = document.createElement('video');
+            video.srcObject = stream;
+            video.setAttribute('playsinline', '');
+            video.muted = true;
+            
+            // Pixels ko halke se badalte raho taaki iOS ko lage video me action chal raha hai
+            videoInterval = setInterval(() => {
+                ctx.fillStyle = ctx.fillStyle === '#000000' ? '#000001' : '#000000';
+                ctx.fillRect(0, 0, 2, 2);
+            }, 200);
+            
+            video.play().then(() => {
+                wlStatus.innerText = "JARVIS LOCK: ACTIVE 🚀";
+                wlStatus.className = "text-green-400 font-bold animate-pulse";
+                console.log("iOS Video Hack Active!");
+            }).catch(e => {
+                console.log("Video Play Blocked", e);
+            });
+        } catch (e) {
+            console.log("Video Engine Error", e);
         }
     }
 
@@ -101,6 +132,9 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+        // iOS safety check: Har baar mic start hote hi lock refresh karo
+        requestWakeLock();
+        startCanvasVideoWakeLock();
       };
 
       recognition.onresult = (event) => {
@@ -165,8 +199,9 @@
     }
 
     coreButton.addEventListener('click', () => {
-      // Background me fire karo bina workflow block kiye
+      // Dono features ko fire karo ek saath
       requestWakeLock(); 
+      startCanvasVideoWakeLock();
       
       if (synth && synth.speaking) {
         synth.cancel();
@@ -297,8 +332,10 @@ function jarvisSpeak(text) {
   }
 }
 
-// TESTING MODE
+// TESTING MODE (Poke loop me bhi lock refresh hoga!)
 setInterval(async () => {
+  requestWakeLock();
+  startCanvasVideoWakeLock();
   try {
     const response = await fetch('/api/chat', {
       method: 'POST',
@@ -320,8 +357,9 @@ setInterval(async () => {
 }, 30000);
 
     document.addEventListener('visibilitychange', () => {
-        if (wakeLock !== null && document.visibilityState === 'visible') {
+        if (document.visibilityState === 'visible') {
             requestWakeLock();
+            startCanvasVideoWakeLock();
         }
     });
   </script>

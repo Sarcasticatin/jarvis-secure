@@ -24,7 +24,7 @@
 </head>
 <body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none relative">
 
-  <video id="iosWakeVideo" loop playsinline muted class="fixed inset-0 w-full h-full object-cover pointer-events-none" style="opacity: 0.05; z-index: 0;">
+  <video id="iosWakeVideo" loop playsinline muted class="fixed inset-0 w-full h-full object-cover pointer-events-none" style="opacity: 0.02; z-index: 0;">
     <source src="data:video/mp4;base64,AAAAHGZ0eXBtcDQyAAAAAG1wNDJpc29tYXZjMQAAAzVkYXRhAAAAAAAAAAAAAAAAAAACN21vb3YAAABsbXZoZAAAAADhu4gA4buIAAAOQAAAFkEAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAGGZyZWUAAAAGdHJhawAAAFx0a2hkAAAAAuG7iADhu4gAAAABAAAAAAAFkAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAFtdWRpYQAAACxtZGhkAAAAAOG7iADhu4gAAB1GAAAnEAFVf0AAACFoZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAVxtaW5mAAAAEHZtYmhkAAAAAAAQAAAAEGRpbmYAAAAcdXVyZgAAAABYY3JlZgAAAAAAdXJsIAAAAAEAAAEVc3RibAAAAGZzdHNkAAAAAAAAAAEAAABWZXZjMQAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAGAAwACgAAAAAABjxAAAAAAHhu4gA6buIAADgAAABAAEAAgADAAAAGGJmcmEAAAAAAAAAAAAAAAAGY2xyZgAAAAVjb2xyAAAAGGNwcmYAAAAAAG1kYXQAAAA=" type="video/mp4">
   </video>
 
@@ -50,43 +50,63 @@
     </div>
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div id="wlStatus" class="text-cyan-500/70 font-bold">CAMOUFLAGE LOCK: READY 💤</div>
+      <div id="wlStatus" class="text-cyan-500/70 font-bold">HYBRID LOCK: READY 💤</div>
       <div>CORE: GPT_4O_MINI</div>
-      <div>SHIELD: MAX_V2 🛡️</div>
+      <div>AUDIO_VOIP: ACTIVE 🛰️</div>
     </div>
 
   </div>
 
   <script>
     let wakeLock = null;
+    let audioCtx = null;
     const wlStatus = document.getElementById('wlStatus');
     const iosWakeVideo = document.getElementById('iosWakeVideo');
-    
-    // Video auto-resume events
-    if (iosWakeVideo) {
-        iosWakeVideo.addEventListener('pause', () => { forcePlayVideo(); });
-        iosWakeVideo.addEventListener('ended', () => { forcePlayVideo(); });
+
+    // 🔊 AUDIO CONTEXT KEEPER (VoIP Bypass Trick)
+    function initAudioKeepAlive() {
+      if (!audioCtx) {
+        try {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          
+          // Ek silent oscillator stream banate hain jo hardware mixer ko sone nahi degi
+          const oscillator = audioCtx.createOscillator();
+          const gainNode = audioCtx.createGain();
+          
+          oscillator.type = 'sine';
+          oscillator.frequency.value = 440; 
+          gainNode.gain.value = 0.000001; // Insaan ko sunai nahi dega, par iOS hardware busy rahega
+          
+          oscillator.connect(gainNode);
+          gainNode.connect(audioCtx.destination);
+          oscillator.start();
+          
+          console.log("[AUDIO] VoIP Keep-Alive channel established.");
+        } catch (e) {
+          console.log("[AUDIO] Context block pass.");
+        }
+      } else if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
     }
 
-    function forcePlayVideo() {
-        if (iosWakeVideo) {
-            iosWakeVideo.play().then(() => {
-                wlStatus.innerText = "CAMOUFLAGE LOCK: ACTIVE 🎬";
-                wlStatus.className = "text-green-400 font-bold animate-pulse";
-            }).catch(e => {
-                console.log("Safari pipeline blocked play request.");
-            });
+    // 🔒 NATIVE WAKE LOCK RESUSCITATOR
+    async function requestNativeWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wlStatus.innerText = "HYBRID LOCK: PROTECTED 🔥";
+          wlStatus.className = "text-green-400 font-bold animate-pulse";
+          
+          // Agar kisi wajah se drop ho, toh bina timer ke auto-regrab karega
+          wakeLock.addEventListener('release', () => {
+            wakeLock = null;
+            if (isListening) requestNativeWakeLock();
+          });
+        } catch (err) { 
+          console.log("Native wake lock rejected."); 
         }
-    }
-
-    async function activateHardwareLock() {
-        if ('wakeLock' in navigator && !wakeLock) {
-            try {
-                wakeLock = await navigator.wakeLock.request('screen');
-                wakeLock.addEventListener('release', () => { wakeLock = null; });
-            } catch (err) { console.log("Native WakeLock standard pass..."); }
-        }
-        forcePlayVideo();
+      }
     }
 
     const coreButton = document.getElementById('coreButton');
@@ -112,7 +132,6 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        forcePlayVideo(); // Mic start hote hi video layer ko hit karo
       };
 
       recognition.onresult = (event) => {
@@ -159,8 +178,6 @@
           restartMicLoop(); 
         }
       };
-    } else {
-      subtitleText.innerText = "Speech engine not supported.";
     }
 
     function handleForceSubmit() {
@@ -180,8 +197,14 @@
       }
     }
 
+    // ⚡ USER CLICK EVENT (The only place where media can trigger safely)
     coreButton.addEventListener('click', () => {
-      activateHardwareLock(); 
+      initAudioKeepAlive();      // Trigger Audio Pipeline
+      requestNativeWakeLock();   // Trigger Screen Pipeline
+      
+      if (iosWakeVideo && iosWakeVideo.paused) {
+        iosWakeVideo.play().catch(() => {}); // Trigger Video Pipeline (No loops or timers inside)
+      }
       
       if (synth && synth.speaking) {
         synth.cancel();
@@ -279,7 +302,7 @@
         if (!isListening) {
           try { 
             recognition.start(); 
-            forcePlayVideo();
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
           } catch(e) {}
         }
       }, 300);
@@ -311,18 +334,10 @@
       }
     }
 
-    // 🕒 1-SECOND HIGH FREQUENCY WATCHDOG (iOS optimization bypass)
-    setInterval(() => {
-        if (iosWakeVideo && iosWakeVideo.paused) {
-            console.log("[SHIELD] Forcing active decode state...");
-            forcePlayVideo();
-        }
-    }, 1000);
-
-    // Poke Engine Loop
+    // Poke Engine Loop (Cleaned up from breaking video calls)
     setInterval(async () => {
       try {
-        forcePlayVideo();
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -340,7 +355,8 @@
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            forcePlayVideo();
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            requestNativeWakeLock();
         }
     });
   </script>

@@ -22,13 +22,13 @@
     .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
   </style>
 </head>
-<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
+<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none relative">
 
-  <video id="iosWakeVideo" loop playsinline muted style="position: fixed; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; z-index: -9999;">
-    <source src="data:video/mp4;base64,AAAAHGZ0eXBtcDQyAAAAAG1wNDJpc29tYXZjMQAAAAhmcmVlAAAAsm1kYXTeBAAD+0Nocm9tYVJlbmRlcmVyAAAAArg1tb292AAAAbG12aGQAAAAA3m5vMN5ubzAADcIAAA2EAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAn3RyYWsAAABcdGtoZAAAAAPebm8w3m5vMAAAAAEAAAAAAADGAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAFfYXRvbQAAABNiaW5kAAAAAGZyZWUAAAAA" type="video/mp4">
+  <video id="iosWakeVideo" loop playsinline muted class="fixed inset-0 w-full h-full object-cover pointer-events-none" style="opacity: 0.05; z-index: 0;">
+    <source src="data:video/mp4;base64,AAAAHGZ0eXBtcDQyAAAAAG1wNDJpc29tYXZjMQAAAzVkYXRhAAAAAAAAAAAAAAAAAAACN21vb3YAAABsbXZoZAAAAADhu4gA4buIAAAOQAAAFkEAAQAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAGGZyZWUAAAAGdHJhawAAAFx0a2hkAAAAAuG7iADhu4gAAAABAAAAAAAFkAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAFtdWRpYQAAACxtZGhkAAAAAOG7iADhu4gAAB1GAAAnEAFVf0AAACFoZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAVxtaW5mAAAAEHZtYmhkAAAAAAAQAAAAEGRpbmYAAAAcdXVyZgAAAABYY3JlZgAAAAAAdXJsIAAAAAEAAAEVc3RibAAAAGZzdHNkAAAAAAAAAAEAAABWZXZjMQAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAGAAwACgAAAAAABjxAAAAAAHhu4gA6buIAADgAAABAAEAAgADAAAAGGJmcmEAAAAAAAAAAAAAAAAGY2xyZgAAAAVjb2xyAAAAGGNwcmYAAAAAAG1kYXQAAAA=" type="video/mp4">
   </video>
 
-  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12">
+  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
     
     <div class="text-center w-full">
       <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK SYSTEMS INITIALIZED</div>
@@ -50,9 +50,9 @@
     </div>
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div id="wlStatus" class="text-cyan-500/70 font-bold">HARDWARE LOCK: READY 💤</div>
+      <div id="wlStatus" class="text-cyan-500/70 font-bold">CAMOUFLAGE LOCK: READY 💤</div>
       <div>CORE: GPT_4O_MINI</div>
-      <div>LOOP: INFINITE_ON 🔄</div>
+      <div>SHIELD: MAX_V2 🛡️</div>
     </div>
 
   </div>
@@ -62,10 +62,21 @@
     const wlStatus = document.getElementById('wlStatus');
     const iosWakeVideo = document.getElementById('iosWakeVideo');
     
-    // Video auto-resume protection
+    // Video auto-resume events
     if (iosWakeVideo) {
-        iosWakeVideo.addEventListener('pause', () => { iosWakeVideo.play().catch(()=>{}); });
-        iosWakeVideo.addEventListener('ended', () => { iosWakeVideo.play().catch(()=>{}); });
+        iosWakeVideo.addEventListener('pause', () => { forcePlayVideo(); });
+        iosWakeVideo.addEventListener('ended', () => { forcePlayVideo(); });
+    }
+
+    function forcePlayVideo() {
+        if (iosWakeVideo) {
+            iosWakeVideo.play().then(() => {
+                wlStatus.innerText = "CAMOUFLAGE LOCK: ACTIVE 🎬";
+                wlStatus.className = "text-green-400 font-bold animate-pulse";
+            }).catch(e => {
+                console.log("Safari pipeline blocked play request.");
+            });
+        }
     }
 
     async function activateHardwareLock() {
@@ -73,21 +84,9 @@
             try {
                 wakeLock = await navigator.wakeLock.request('screen');
                 wakeLock.addEventListener('release', () => { wakeLock = null; });
-            } catch (err) { console.log("Native WakeLock pass..."); }
+            } catch (err) { console.log("Native WakeLock standard pass..."); }
         }
-        
-        if (iosWakeVideo) {
-            iosWakeVideo.play().then(() => {
-                wlStatus.innerText = "HARDWARE LOCK: ENFORCED 🔥";
-                wlStatus.className = "text-green-400 font-bold animate-pulse";
-            }).catch(e => { console.log("Video playback block:", e); });
-        }
-    }
-
-    function maintenanceLock() {
-        if (iosWakeVideo && iosWakeVideo.paused) {
-            iosWakeVideo.play().catch(() => {});
-        }
+        forcePlayVideo();
     }
 
     const coreButton = document.getElementById('coreButton');
@@ -113,7 +112,7 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        maintenanceLock();
+        forcePlayVideo(); // Mic start hote hi video layer ko hit karo
       };
 
       recognition.onresult = (event) => {
@@ -148,17 +147,16 @@
           handleForceSubmit();
         } else {
           isListening = false;
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Error occurred. Reconnecting...');
-          restartMicLoop(); // Error par bhi chain break nahi honi chahiye
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Re-centering audio stream...');
+          restartMicLoop(); 
         }
       };
       
       recognition.onend = () => { 
-        // Agar Safari ne natural idle timeout kiya, toh isListening true hi rahega
         if (isListening) {
           handleForceSubmit();
         } else {
-          restartMicLoop(); // Safe backup restart
+          restartMicLoop(); 
         }
       };
     } else {
@@ -178,7 +176,7 @@
         processSpeech(textToSend);
       } else {
         resetUI();
-        restartMicLoop(); // 🔥 FIX: Agar user ne kuch nahi bola tab bhi loop chalte rehna chahiye!
+        restartMicLoop(); 
       }
     }
 
@@ -278,18 +276,17 @@
 
     function restartMicLoop() {
       setTimeout(() => {
-        // Double check taaki multiple instances na chalein
         if (!isListening) {
           try { 
             recognition.start(); 
-            maintenanceLock();
+            forcePlayVideo();
           } catch(e) {}
         }
       }, 300);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
-      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
+      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass} relative z-20`;
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
@@ -298,7 +295,7 @@
     }
 
     function resetUI() {
-      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
+      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)] relative z-20";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
       if(!subtitleText.innerText.startsWith('You:')) {
@@ -314,10 +311,18 @@
       }
     }
 
+    // 🕒 1-SECOND HIGH FREQUENCY WATCHDOG (iOS optimization bypass)
+    setInterval(() => {
+        if (iosWakeVideo && iosWakeVideo.paused) {
+            console.log("[SHIELD] Forcing active decode state...");
+            forcePlayVideo();
+        }
+    }, 1000);
+
     // Poke Engine Loop
     setInterval(async () => {
       try {
-        maintenanceLock();
+        forcePlayVideo();
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -335,7 +340,7 @@
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            maintenanceLock();
+            forcePlayVideo();
         }
     });
   </script>

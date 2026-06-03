@@ -46,7 +46,7 @@
     </div>
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div>LOC: MOBILE_IOS</div>
+      <div id="wlStatus" class="text-cyan-500/70 font-bold">WL: OFF 💤</div>
       <div>CORE: GPT_4O_MINI</div>
       <div>MEMORY: ACTIVE_12X</div>
     </div>
@@ -54,23 +54,28 @@
   </div>
 
   <script>
-  let wakeLock = null;
-  
-  // Upgraded Function: Ab error aayega toh screen par subtitle me dikhega!
-  async function requestWakeLock() {
-      try {
-          if ('wakeLock' in navigator) {
-              wakeLock = await navigator.wakeLock.request('screen');
-              console.log("Jarvis Mode: Screen Lock Disabled! 🚀");
-          } else {
-              // Agar HTTP par chal raha hai toh ye dikhega
-              subtitleText.innerText = "WakeLock Blocked: Switch to HTTPS!";
-          }
-      } catch (err) {
-          console.log("Wake Lock Error: " + err.message);
-          subtitleText.innerText = "WakeLock Err: " + err.message;
-      }
-  }
+    let wakeLock = null;
+    const wlStatus = document.getElementById('wlStatus');
+    
+    // Live Diagnostics waala function
+    async function requestWakeLock() {
+        try {
+            if ('wakeLock' in navigator) {
+                wakeLock = await navigator.wakeLock.request('screen');
+                wlStatus.innerText = "WL: ACTIVE 🚀";
+                wlStatus.className = "text-green-400 font-bold animate-pulse";
+                console.log("Jarvis Mode: Screen Lock Disabled!");
+            } else {
+                wlStatus.innerText = "WL: NO_HTTPS ❌";
+                wlStatus.className = "text-amber-500 font-bold";
+            }
+        } catch (err) {
+            console.log("Wake Lock Error: " + err.message);
+            // Agar low power mode hoga toh yahan pata chal jayega
+            wlStatus.innerText = "WL: BLOCKED ⚠️";
+            wlStatus.className = "text-red-500 font-bold";
+        }
+    }
 
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
@@ -83,7 +88,6 @@
     let currentSpeechText = '';
     let silenceTimer = null;
 
-    // 🧠 COGNITIVE MEMORY ARRAY
     let conversationHistory = [];
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -160,9 +164,8 @@
       }
     }
 
-    // FIXED: Click Handler se async-await ka jhanjhat hataya taaki Safari khush rahe
     coreButton.addEventListener('click', () => {
-      // Background me chalne do, sequence block nahi karega
+      // Background me fire karo bina workflow block kiye
       requestWakeLock(); 
       
       if (synth && synth.speaking) {

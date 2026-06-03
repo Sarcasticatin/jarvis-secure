@@ -14,7 +14,7 @@
     .arc-reactor { transition: all 0.5s ease; }
     
     @keyframes pulse-glow {
-      0%, 100__ { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
+      0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
       50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
     }
     @keyframes spin-dashed { to { transform: rotate(360deg); } }
@@ -49,8 +49,8 @@
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
-      <div>MODE: PWA_READY</div>
-      <div>LOOP: UNLIMITED 🔄</div>
+      <div>MODE: PWA_ACTIVE</div>
+      <div>PROACTIVE: RE-ARMED 🛰️</div>
     </div>
 
   </div>
@@ -70,7 +70,7 @@
     let silenceTimer = null;
     let conversationHistory = [];
 
-    // 🔒 UNBREAKABLE NATIVE WAKE LOCK (Optimized for PWA mode)
+    // 🔒 NATIVE WAKE LOCK (Secure Background Layer)
     async function acquireWakeLock() {
       if ('wakeLock' in navigator) {
         try {
@@ -80,14 +80,9 @@
           
           wakeLock.addEventListener('release', () => {
             wakeLock = null;
-            // Agar system active hai aur lock release hua, toh instantly re-grab karo
             if (isListening) acquireWakeLock();
           });
-        } catch (err) {
-          console.log("WakeLock pending user gesture...");
-        }
-      } else {
-        wlStatus.innerText = "SHIELD: WEB_LOCK UNSUPPORTED";
+        } catch (err) { console.log("WakeLock pending..."); }
       }
     }
 
@@ -103,7 +98,7 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        acquireWakeLock(); // Har loop start par lock ko secure karo
+        acquireWakeLock();
       };
 
       recognition.onresult = (event) => {
@@ -167,7 +162,7 @@
     }
 
     coreButton.addEventListener('click', () => {
-      acquireWakeLock(); // Direct user action touch trigger
+      acquireWakeLock();
       
       if (synth && synth.speaking) {
         synth.cancel();
@@ -184,7 +179,6 @@
 
       try {
         recognition.start();
-        // Native iOS audio bypass seed
         const silentSeed = new SpeechSynthesisUtterance(' ');
         silentSeed.volume = 0;
         synth.speak(silentSeed);
@@ -276,17 +270,39 @@
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-    // Poke / Keep-Alive Heartbeat
+    // 🔄 RESTORED PROACTIVE POKE ENGINE LOOP
     setInterval(async () => {
       try {
         acquireWakeLock();
-        await fetch('/api/chat', {
+        
+        const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ type: 'poke' }) 
         });
-      } catch (err) {}
-    }, 25000);
+        
+        if (!response.ok) return;
+        const data = await response.json();
+        
+        // Dono patterns check karenge (data.speak ya data.reply)
+        const proactiveText = data.speak || data.reply;
+        
+        if (proactiveText && proactiveText.trim().length > 0) {
+          // Jab Jarvis khud se bolega, toh safe side mic loop ko pause karenge temporary
+          if (isListening) {
+            try { recognition.stop(); } catch(e) {}
+            isListening = false;
+          }
+          
+          // History sync
+          conversationHistory.push({ role: 'assistant', content: proactiveText });
+          if (conversationHistory.length > 12) conversationHistory.shift();
+          
+          // Trigger Audio Speech
+          speak(proactiveText);
+        }
+      } catch (err) { console.log("Proactive heartbeat sleep pass..."); }
+    }, 25000); // Har 25 seconds me poke stream check hogi
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') acquireWakeLock();

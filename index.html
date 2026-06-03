@@ -52,7 +52,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">HARDWARE LOCK: READY 💤</div>
       <div>CORE: GPT_4O_MINI</div>
-      <div>MEMORY: ACTIVE_12X</div>
+      <div>LOOP: INFINITE_ON 🔄</div>
     </div>
 
   </div>
@@ -62,30 +62,28 @@
     const wlStatus = document.getElementById('wlStatus');
     const iosWakeVideo = document.getElementById('iosWakeVideo');
     
-    // 🔒 THE BULLETPROOF LOCK FUNCTION
+    // Video auto-resume protection
+    if (iosWakeVideo) {
+        iosWakeVideo.addEventListener('pause', () => { iosWakeVideo.play().catch(()=>{}); });
+        iosWakeVideo.addEventListener('ended', () => { iosWakeVideo.play().catch(()=>{}); });
+    }
+
     async function activateHardwareLock() {
-        // 1. Native API (Sirf user gesture click par hi fire hoga)
         if ('wakeLock' in navigator && !wakeLock) {
             try {
                 wakeLock = await navigator.wakeLock.request('screen');
                 wakeLock.addEventListener('release', () => { wakeLock = null; });
-            } catch (err) {
-                console.log("Native WakeLock standard pass...");
-            }
+            } catch (err) { console.log("Native WakeLock pass..."); }
         }
         
-        // 2. Hardware Video Play (iOS Safari native fallback)
         if (iosWakeVideo) {
             iosWakeVideo.play().then(() => {
                 wlStatus.innerText = "HARDWARE LOCK: ENFORCED 🔥";
                 wlStatus.className = "text-green-400 font-bold animate-pulse";
-            }).catch(e => {
-                console.log("Video playback restricted:", e);
-            });
+            }).catch(e => { console.log("Video playback block:", e); });
         }
     }
 
-    // Auto-rescue loop: Ek baar user ne click kar diya toh audio track handle hone par agar video pause ho jaye, toh use backup play maaro
     function maintenanceLock() {
         if (iosWakeVideo && iosWakeVideo.paused) {
             iosWakeVideo.play().catch(() => {});
@@ -102,7 +100,6 @@
     let isListening = false;
     let currentSpeechText = '';
     let silenceTimer = null;
-
     let conversationHistory = [];
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -116,7 +113,7 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        maintenanceLock(); // Backup check
+        maintenanceLock();
       };
 
       recognition.onresult = (event) => {
@@ -151,13 +148,17 @@
           handleForceSubmit();
         } else {
           isListening = false;
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to retry.');
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Error occurred. Reconnecting...');
+          restartMicLoop(); // Error par bhi chain break nahi honi chahiye
         }
       };
       
       recognition.onend = () => { 
+        // Agar Safari ne natural idle timeout kiya, toh isListening true hi rahega
         if (isListening) {
           handleForceSubmit();
+        } else {
+          restartMicLoop(); // Safe backup restart
         }
       };
     } else {
@@ -177,16 +178,17 @@
         processSpeech(textToSend);
       } else {
         resetUI();
+        restartMicLoop(); // 🔥 FIX: Agar user ne kuch nahi bola tab bhi loop chalte rehna chahiye!
       }
     }
 
-    // ⚡ THE USER GESTURE TRIGGERS BOTH LOCKS LEGALLY HERE
     coreButton.addEventListener('click', () => {
       activateHardwareLock(); 
       
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
+        restartMicLoop();
         return;
       }
       
@@ -213,9 +215,7 @@
       updateUI('thinking', '⚡', 'THINKING', 'Consulting database...');
       conversationHistory.push({ role: 'user', content: text });
       
-      if (conversationHistory.length > 12) {
-        conversationHistory.shift();
-      }
+      if (conversationHistory.length > 12) conversationHistory.shift();
 
       try {
         const response = await fetch('/api/chat', {
@@ -229,16 +229,16 @@
         const data = await response.json();
         if (data.reply) {
           conversationHistory.push({ role: 'assistant', content: data.reply });
-          if (conversationHistory.length > 12) {
-            conversationHistory.shift();
-          }
+          if (conversationHistory.length > 12) conversationHistory.shift();
           speak(data.reply);
         } else {
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Stark core returned no response.');
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'No response.');
+          restartMicLoop();
         }
       } catch (err) {
         console.error(err);
-        updateUI('idle', '⚠️', 'ERROR', `CONNECTION_ERROR: ${err.message}`);
+        updateUI('idle', '⚠️', 'ERROR', `ERROR: ${err.message}`);
+        restartMicLoop();
       }
     }
 
@@ -254,14 +254,10 @@
       let jarvisVoice = 
         voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) ||
         voices.find(v => v.lang === 'en-US' && v.name.includes('Siri')) ||
-        voices.find(v => v.lang.startsWith('en-') && (v.name.includes('Premium') || v.name.includes('Enhanced'))) ||
         voices.find(v => v.lang.startsWith('en-GB')) ||
-        voices.find(v => v.lang.startsWith('en-US')) ||
-        voices.find(v => v.lang.startsWith('en'));
+        voices.find(v => v.lang.startsWith('en-US'));
                         
-      if (jarvisVoice) {
-        utterance.voice = jarvisVoice;
-      }
+      if (jarvisVoice) utterance.voice = jarvisVoice;
       
       utterance.volume = 1.0;
       utterance.rate = 1.0;   
@@ -272,19 +268,24 @@
         restartMicLoop();
       };
 
-      utterance.onerror = () => { resetUI(); };
+      utterance.onerror = () => { 
+        resetUI(); 
+        restartMicLoop();
+      };
+      
       synth.speak(utterance);
     }
 
     function restartMicLoop() {
       setTimeout(() => {
+        // Double check taaki multiple instances na chalein
         if (!isListening) {
           try { 
             recognition.start(); 
             maintenanceLock();
           } catch(e) {}
         }
-      }, 400);
+      }, 300);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -306,38 +307,31 @@
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-function jarvisSpeak(text) {
-  if ('speechSynthesis' in window) {
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    const ukVoice = voices.find(v => v.lang === 'en-GB' || v.lang.includes('en-GB'));
-    if (ukVoice) utterance.voice = ukVoice;
-    window.speechSynthesis.speak(utterance);
-  }
-}
-
-// TESTING MODE Urge Engine
-setInterval(async () => {
-  try {
-    maintenanceLock();
-    const response = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'poke' }) 
-    });
-    const data = await response.json();
-    if (data && data.speak) {
-      console.log("[JARVIS URGE ENGINE] Speaking:", data.speak);
-      if (typeof subtitleText !== 'undefined') {
-        subtitleText.innerText = data.speak;
-        subtitleText.className = "text-sm text-center text-white";
+    function jarvisSpeak(text) {
+      if ('speechSynthesis' in window) {
+        const utterance = new SpeechSynthesisUtterance(text);
+        window.speechSynthesis.speak(utterance);
       }
-      jarvisSpeak(data.speak); 
     }
-  } catch (err) {
-    console.log("Urge loop silent...");
-  }
-}, 30000);
+
+    // Poke Engine Loop
+    setInterval(async () => {
+      try {
+        maintenanceLock();
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'poke' }) 
+        });
+        const data = await response.json();
+        if (data && data.speak) {
+          if (typeof subtitleText !== 'undefined') {
+            subtitleText.innerText = data.speak;
+          }
+          jarvisSpeak(data.speak); 
+        }
+      } catch (err) { console.log("Poke loop rest..."); }
+    }, 30000);
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {

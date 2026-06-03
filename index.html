@@ -280,25 +280,41 @@ function jarvisSpeak(text) {
   }
 }
 
-// Background Proactive Loop (Runs every 3 minutes silently)
+function jarvisSpeak(text) {
+  if ('speechSynthesis' in window) {
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const ukVoice = voices.find(v => v.lang === 'en-GB' || v.lang.includes('en-GB'));
+    if (ukVoice) utterance.voice = ukVoice;
+    window.speechSynthesis.speak(utterance);
+  }
+}
+
+// TESTING MODE: Har 30 second mein chalega
 setInterval(async () => {
   try {
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'poke' }) // Special request type to trigger random logic
+      body: JSON.stringify({ type: 'poke' }) 
     });
     const data = await response.json();
-    
-    // Agar server ne koi random dynamic line generate kari h, toh bina text dikhaye seedha bol padega!
     if (data && data.speak) {
-      console.log("[JARVIS URGE ENGINE] Speaking proactively:", data.speak);
+      console.log("[JARVIS URGE ENGINE] Speaking:", data.speak);
+      
+      // 📱 SCREEN PAR DIKHANE KE LIYE:
+      if (typeof subtitleText !== 'undefined') {
+        subtitleText.innerText = data.speak;
+        subtitleText.className = "text-sm text-center text-white"; // Taaki screen par text dikhe
+      }
+      
       jarvisSpeak(data.speak); 
     }
   } catch (err) {
-    console.log("Urge loop connection silent...");
+    console.log("Urge loop silent...");
   }
-}, 180000); // 180000 milliseconds = 3 Minutes
+}, 30000); // 30000ms = 30 Seconds
+
 
   </script>
 </body>

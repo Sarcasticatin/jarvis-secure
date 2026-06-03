@@ -58,63 +58,63 @@
     let videoInterval = null;
     const wlStatus = document.getElementById('wlStatus');
     
-    // Method 1: Native WakeLock API
-    async function requestWakeLock() {
-        try {
-            if ('wakeLock' in navigator) {
+    // 🧠 UNIFIED RELENTLESS WAKE LOCK ENGINE
+    async function reinforceWakeLock() {
+        // 1. Native API Tripped Check
+        if ('wakeLock' in navigator) {
+            try {
+                // Agar pehle se active hai toh dubara request nahi karenge
+                if (wakeLock !== null) return; 
+                
                 wakeLock = await navigator.wakeLock.request('screen');
                 wlStatus.innerText = "JARVIS LOCK: ACTIVE 🚀";
                 wlStatus.className = "text-green-400 font-bold animate-pulse";
-            } else {
-                wlStatus.innerText = "WL: NO_HTTPS ❌";
+                
+                // Agar iOS background me isko release kar de, toh humein pata chal jaye
+                wakeLock.addEventListener('release', () => {
+                    wakeLock = null;
+                    wlStatus.innerText = "JARVIS LOCK: REVOKED ⚠️";
+                    wlStatus.className = "text-amber-500 font-bold";
+                });
+            } catch (err) {
+                console.log("Native lock failed to acquire.");
             }
-        } catch (err) {
-            console.log("Native WakeLock failed, relies on DOM Video...");
+        }
+        
+        // 2. DOM-Injected Video Layer Check (Fallback for iOS Safari Audio flips)
+        if (!videoInterval) {
+            startCanvasVideoWakeLock();
         }
     }
 
-    // Method 2: iOS Bulletproof DOM-Injected Video Loop
     function startCanvasVideoWakeLock() {
         try {
-            if (videoInterval) return; 
-            
-            // 1. Canvas ko DOM me ghusao taaki iOS ise freeze na kare
             const canvas = document.createElement('canvas');
             canvas.width = 2;
             canvas.height = 2;
             canvas.style.position = 'fixed';
-            canvas.style.pointerEvents = 'none';
-            canvas.style.opacity = '0.001'; // Aankhon se gayab, browser ke liye active
+            canvas.style.opacity = '0.001';
             canvas.style.zIndex = '-9999';
             document.body.appendChild(canvas);
             const ctx = canvas.getContext('2d');
             
             const stream = canvas.captureStream(5); 
             
-            // 2. Video element ko bhi DOM me inject karo
             const video = document.createElement('video');
             video.srcObject = stream;
             video.setAttribute('playsinline', '');
             video.muted = true;
             video.style.position = 'fixed';
-            video.style.pointerEvents = 'none';
             video.style.opacity = '0.001';
             video.style.zIndex = '-9999';
             document.body.appendChild(video);
             
-            // Pixels ko loop me thoda badalte raho taaki iOS ko lage active video chal rahi hai
             videoInterval = setInterval(() => {
                 ctx.fillStyle = ctx.fillStyle === '#000000' ? '#000001' : '#000000';
                 ctx.fillRect(0, 0, 2, 2);
-            }, 200);
+            }, 250);
             
-            video.play().then(() => {
-                wlStatus.innerText = "JARVIS LOCK: ACTIVE 🚀";
-                wlStatus.className = "text-green-400 font-bold animate-pulse";
-                console.log("DOM Injected Video Hack Activated Successfully!");
-            }).catch(e => {
-                console.log("Video Play Blocked", e);
-            });
+            video.play().catch(e => console.log("Video block pass"));
         } catch (e) {
             console.log("Video Engine Error", e);
         }
@@ -144,9 +144,9 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        // Har mic start par lock ko reinforce karo
-        requestWakeLock();
-        startCanvasVideoWakeLock();
+        
+        // CRITICAL: Mic start hote hi iOS ne jo lock toda use wapas cheeno!
+        reinforceWakeLock();
       };
 
       recognition.onresult = (event) => {
@@ -211,8 +211,8 @@
     }
 
     coreButton.addEventListener('click', () => {
-      requestWakeLock(); 
-      startCanvasVideoWakeLock();
+      // User touch trigger -> Best time to force iOS media systems
+      reinforceWakeLock(); 
       
       if (synth && synth.speaking) {
         synth.cancel();
@@ -309,7 +309,11 @@
     function restartMicLoop() {
       setTimeout(() => {
         if (!isListening) {
-          try { recognition.start(); } catch(e) {}
+          try { 
+            recognition.start(); 
+            // Restart par lock enforce karo!
+            reinforceWakeLock();
+          } catch(e) {}
         }
       }, 400);
     }
@@ -343,10 +347,14 @@ function jarvisSpeak(text) {
   }
 }
 
-// TESTING MODE (Har poke engine par bhi lock refresh marega)
+// 🕒 GHOST REINFORCEMENT TIMER (Har 10 second me check karega aur permission dubara cheenega)
+setInterval(() => {
+    console.log("[JARVIS SHIELD] Enforcing anti-dim state...");
+    reinforceWakeLock();
+}, 10000);
+
+// TESTING MODE Poke Engine
 setInterval(async () => {
-  requestWakeLock();
-  startCanvasVideoWakeLock();
   try {
     const response = await fetch('/api/chat', {
       method: 'POST',
@@ -369,8 +377,7 @@ setInterval(async () => {
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            requestWakeLock();
-            startCanvasVideoWakeLock();
+            reinforceWakeLock();
         }
     });
   </script>

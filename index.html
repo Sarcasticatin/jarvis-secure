@@ -58,7 +58,7 @@
     let videoInterval = null;
     const wlStatus = document.getElementById('wlStatus');
     
-    // Method 1: Native WakeLock
+    // Method 1: Native WakeLock API
     async function requestWakeLock() {
         try {
             if ('wakeLock' in navigator) {
@@ -69,28 +69,40 @@
                 wlStatus.innerText = "WL: NO_HTTPS ❌";
             }
         } catch (err) {
-            console.log("WakeLock Error, falling back to Video...");
+            console.log("Native WakeLock failed, relies on DOM Video...");
         }
     }
 
-    // Method 2: iOS Bulletproof Invisible Video Hack
+    // Method 2: iOS Bulletproof DOM-Injected Video Loop
     function startCanvasVideoWakeLock() {
         try {
-            if (videoInterval) return; // Pehle se chal raha hai toh dubara nahi chalana
+            if (videoInterval) return; 
             
+            // 1. Canvas ko DOM me ghusao taaki iOS ise freeze na kare
             const canvas = document.createElement('canvas');
             canvas.width = 2;
             canvas.height = 2;
+            canvas.style.position = 'fixed';
+            canvas.style.pointerEvents = 'none';
+            canvas.style.opacity = '0.001'; // Aankhon se gayab, browser ke liye active
+            canvas.style.zIndex = '-9999';
+            document.body.appendChild(canvas);
             const ctx = canvas.getContext('2d');
             
-            // Canvas se 5 FPS ki live video stream banao
             const stream = canvas.captureStream(5); 
+            
+            // 2. Video element ko bhi DOM me inject karo
             const video = document.createElement('video');
             video.srcObject = stream;
             video.setAttribute('playsinline', '');
             video.muted = true;
+            video.style.position = 'fixed';
+            video.style.pointerEvents = 'none';
+            video.style.opacity = '0.001';
+            video.style.zIndex = '-9999';
+            document.body.appendChild(video);
             
-            // Pixels ko halke se badalte raho taaki iOS ko lage video me action chal raha hai
+            // Pixels ko loop me thoda badalte raho taaki iOS ko lage active video chal rahi hai
             videoInterval = setInterval(() => {
                 ctx.fillStyle = ctx.fillStyle === '#000000' ? '#000001' : '#000000';
                 ctx.fillRect(0, 0, 2, 2);
@@ -99,7 +111,7 @@
             video.play().then(() => {
                 wlStatus.innerText = "JARVIS LOCK: ACTIVE 🚀";
                 wlStatus.className = "text-green-400 font-bold animate-pulse";
-                console.log("iOS Video Hack Active!");
+                console.log("DOM Injected Video Hack Activated Successfully!");
             }).catch(e => {
                 console.log("Video Play Blocked", e);
             });
@@ -132,7 +144,7 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        // iOS safety check: Har baar mic start hote hi lock refresh karo
+        // Har mic start par lock ko reinforce karo
         requestWakeLock();
         startCanvasVideoWakeLock();
       };
@@ -199,7 +211,6 @@
     }
 
     coreButton.addEventListener('click', () => {
-      // Dono features ko fire karo ek saath
       requestWakeLock(); 
       startCanvasVideoWakeLock();
       
@@ -332,7 +343,7 @@ function jarvisSpeak(text) {
   }
 }
 
-// TESTING MODE (Poke loop me bhi lock refresh hoga!)
+// TESTING MODE (Har poke engine par bhi lock refresh marega)
 setInterval(async () => {
   requestWakeLock();
   startCanvasVideoWakeLock();

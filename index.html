@@ -24,6 +24,10 @@
 </head>
 <body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
 
+  <video id="iosWakeVideo" loop playsinline muted style="position: fixed; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; z-index: -9999;">
+    <source src="data:video/mp4;base64,AAAAHGZ0eXBtcDQyAAAAAG1wNDJpc29tYXZjMQAAAAhmcmVlAAAAsm1kYXTeBAAD+0Nocm9tYVJlbmRlcmVyAAAAArg1tb292AAAAbG12aGQAAAAA3m5vMN5ubzAADcIAAA2EAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAn3RyYWsAAABcdGtoZAAAAAPebm8w3m5vMAAAAAEAAAAAAADGAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAFfYXRvbQAAABNiaW5kAAAAAGZyZWUAAAAA" type="video/mp4">
+  </video>
+
   <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12">
     
     <div class="text-center w-full">
@@ -46,7 +50,7 @@
     </div>
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div id="wlStatus" class="text-cyan-500/70 font-bold">WL: OFF 💤</div>
+      <div id="wlStatus" class="text-cyan-500/70 font-bold">HARDWARE LOCK: READY 💤</div>
       <div>CORE: GPT_4O_MINI</div>
       <div>MEMORY: ACTIVE_12X</div>
     </div>
@@ -55,68 +59,36 @@
 
   <script>
     let wakeLock = null;
-    let videoInterval = null;
     const wlStatus = document.getElementById('wlStatus');
+    const iosWakeVideo = document.getElementById('iosWakeVideo');
     
-    // 🧠 UNIFIED RELENTLESS WAKE LOCK ENGINE
-    async function reinforceWakeLock() {
-        // 1. Native API Tripped Check
-        if ('wakeLock' in navigator) {
+    // 🔒 THE BULLETPROOF LOCK FUNCTION
+    async function activateHardwareLock() {
+        // 1. Native API (Sirf user gesture click par hi fire hoga)
+        if ('wakeLock' in navigator && !wakeLock) {
             try {
-                // Agar pehle se active hai toh dubara request nahi karenge
-                if (wakeLock !== null) return; 
-                
                 wakeLock = await navigator.wakeLock.request('screen');
-                wlStatus.innerText = "JARVIS LOCK: ACTIVE 🚀";
-                wlStatus.className = "text-green-400 font-bold animate-pulse";
-                
-                // Agar iOS background me isko release kar de, toh humein pata chal jaye
-                wakeLock.addEventListener('release', () => {
-                    wakeLock = null;
-                    wlStatus.innerText = "JARVIS LOCK: REVOKED ⚠️";
-                    wlStatus.className = "text-amber-500 font-bold";
-                });
+                wakeLock.addEventListener('release', () => { wakeLock = null; });
             } catch (err) {
-                console.log("Native lock failed to acquire.");
+                console.log("Native WakeLock standard pass...");
             }
         }
         
-        // 2. DOM-Injected Video Layer Check (Fallback for iOS Safari Audio flips)
-        if (!videoInterval) {
-            startCanvasVideoWakeLock();
+        // 2. Hardware Video Play (iOS Safari native fallback)
+        if (iosWakeVideo) {
+            iosWakeVideo.play().then(() => {
+                wlStatus.innerText = "HARDWARE LOCK: ENFORCED 🔥";
+                wlStatus.className = "text-green-400 font-bold animate-pulse";
+            }).catch(e => {
+                console.log("Video playback restricted:", e);
+            });
         }
     }
 
-    function startCanvasVideoWakeLock() {
-        try {
-            const canvas = document.createElement('canvas');
-            canvas.width = 2;
-            canvas.height = 2;
-            canvas.style.position = 'fixed';
-            canvas.style.opacity = '0.001';
-            canvas.style.zIndex = '-9999';
-            document.body.appendChild(canvas);
-            const ctx = canvas.getContext('2d');
-            
-            const stream = canvas.captureStream(5); 
-            
-            const video = document.createElement('video');
-            video.srcObject = stream;
-            video.setAttribute('playsinline', '');
-            video.muted = true;
-            video.style.position = 'fixed';
-            video.style.opacity = '0.001';
-            video.style.zIndex = '-9999';
-            document.body.appendChild(video);
-            
-            videoInterval = setInterval(() => {
-                ctx.fillStyle = ctx.fillStyle === '#000000' ? '#000001' : '#000000';
-                ctx.fillRect(0, 0, 2, 2);
-            }, 250);
-            
-            video.play().catch(e => console.log("Video block pass"));
-        } catch (e) {
-            console.log("Video Engine Error", e);
+    // Auto-rescue loop: Ek baar user ne click kar diya toh audio track handle hone par agar video pause ho jaye, toh use backup play maaro
+    function maintenanceLock() {
+        if (iosWakeVideo && iosWakeVideo.paused) {
+            iosWakeVideo.play().catch(() => {});
         }
     }
 
@@ -144,9 +116,7 @@
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        
-        // CRITICAL: Mic start hote hi iOS ne jo lock toda use wapas cheeno!
-        reinforceWakeLock();
+        maintenanceLock(); // Backup check
       };
 
       recognition.onresult = (event) => {
@@ -210,9 +180,9 @@
       }
     }
 
+    // ⚡ THE USER GESTURE TRIGGERS BOTH LOCKS LEGALLY HERE
     coreButton.addEventListener('click', () => {
-      // User touch trigger -> Best time to force iOS media systems
-      reinforceWakeLock(); 
+      activateHardwareLock(); 
       
       if (synth && synth.speaking) {
         synth.cancel();
@@ -311,8 +281,7 @@
         if (!isListening) {
           try { 
             recognition.start(); 
-            // Restart par lock enforce karo!
-            reinforceWakeLock();
+            maintenanceLock();
           } catch(e) {}
         }
       }, 400);
@@ -347,15 +316,10 @@ function jarvisSpeak(text) {
   }
 }
 
-// 🕒 GHOST REINFORCEMENT TIMER (Har 10 second me check karega aur permission dubara cheenega)
-setInterval(() => {
-    console.log("[JARVIS SHIELD] Enforcing anti-dim state...");
-    reinforceWakeLock();
-}, 10000);
-
-// TESTING MODE Poke Engine
+// TESTING MODE Urge Engine
 setInterval(async () => {
   try {
+    maintenanceLock();
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -377,7 +341,7 @@ setInterval(async () => {
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            reinforceWakeLock();
+            maintenanceLock();
         }
     });
   </script>

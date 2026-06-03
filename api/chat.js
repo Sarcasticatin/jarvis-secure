@@ -19,7 +19,7 @@ export default async function handler(req, res) {
     // 🔊 1. PROACTIVE POKE LOGIC (Isolate loop for random interaction)
     if (req.body && req.body.type === "poke") {
       const diceRoll = Math.random(); 
-      if (diceRoll > 0.7) { // 30% chance ki Jarvis khud se bolega
+      if (true) { // 30% chance ki Jarvis khud se bolega
         const moods = ["sarcastic", "witty", "bored", "playful"];
         const randomMood = moods[Math.floor(Math.random() * moods.length)];
         

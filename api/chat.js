@@ -5,7 +5,7 @@ const UPSTASH_REDIS_REST_URL = "https://subtle-gopher-87820.upstash.io";
 const UPSTASH_REDIS_REST_TOKEN = "gQAAAAAAAVcMAAIgcDJkZmJmOWUyMWQxYzI0MjMyOWZlMGMwZTQzMGUwZmRmMg";
 
 const GITHUB_HARDCODED_TOKEN = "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"; 
-const GITHUB_HARDCODED_REPO = "Sarcasticatin/jarvis-secure";  
+const GITHUB_HARDCODED_REPO = "Sarcasticatin/jarvis-secure"; 
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -16,6 +16,33 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
+    // 🔊 1. PROACTIVE POKE LOGIC (Isolate loop for random interaction)
+    if (req.body && req.body.type === "poke") {
+      const diceRoll = Math.random(); 
+      if (diceRoll > 0.7) { // 30% chance ki Jarvis khud se bolega
+        const moods = ["sarcastic", "witty", "bored", "playful"];
+        const randomMood = moods[Math.floor(Math.random() * moods.length)];
+        
+        const pokeRes = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ 
+            model: "gpt-4o-mini", 
+            messages: [{ 
+              role: "system", 
+              content: `You are JARVIS, Atin's advanced AI companion. You have randomly decided to poke or tease him in a ${randomMood} tone. Keep it very short (1 sentence maximum), absolutely no markdown, completely voice-friendly.` 
+            }],
+            temperature: 0.95 // High temperature for maximum unpredictability and unique replies
+          }),
+        });
+        const pokeData = await pokeRes.json();
+        const speakText = pokeData.choices?.[0]?.message?.content || null;
+        return res.status(200).json({ speak: speakText });
+      }
+      return res.status(200).json({ speak: null });
+    }
+
+    // 💬 2. STANDARD CHAT FLOW
     const { history: frontendHistory } = req.body; 
     if (!frontendHistory || !Array.isArray(frontendHistory) || frontendHistory.length === 0) {
       return res.status(400).json({ error: "Invalid payload." });
@@ -47,12 +74,10 @@ export default async function handler(req, res) {
                `CRITICAL INFO: Current India Date/Time is: ${currentISTDateTime}. Respond within 1-2 short sentences max. No markdown.`
     };
 
-    // 1. 🧠 LOAD LONG-TERM MEMORY & CHECK FOR PENDING UPDATES (Safely)
     let cloudHistory = [];
     let pendingUpdate = null;
 
     try {
-      // Safe Redis Get for History
       const redisGetRes = await fetch(redisUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${redisToken}` },
@@ -65,7 +90,6 @@ export default async function handler(req, res) {
         }
       }
 
-      // Safe Redis Get for Pending Code
       const redisPendingRes = await fetch(redisUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${redisToken}` },
@@ -78,13 +102,11 @@ export default async function handler(req, res) {
         }
       }
     } catch (dbErr) {
-      console.error("Database read isolation triggered:", dbErr);
+      console.error("Database isolation trigger:", dbErr);
     }
 
-    // Ensure cloudHistory is always an array
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
 
-    // 2. 🛡️ SAFETY CHECK: USER CONFIRMATION HANDLING
     const confirmationWords = ["yes", "confirm", "go ahead", "do it", "sahi hai", "haan"];
     const cancellationWords = ["no", "cancel", "stop", "mat karo", "nahin"];
 
@@ -105,13 +127,8 @@ export default async function handler(req, res) {
           body: JSON.stringify({ message: commit_message, content: base64Code, sha: currentSha || undefined })
         });
 
-        // Clean up pending memory
         try {
-          await fetch(redisUrl, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${redisToken}` },
-            body: JSON.stringify(["DEL", "jarvis_pending_code"])
-          });
+          await fetch(redisUrl, { method: 'POST', headers: { Authorization: `Bearer ${redisToken}` }, body: JSON.stringify(["DEL", "jarvis_pending_code"]) });
         } catch (e) {}
 
         let replyText = githubPutRes.ok 
@@ -127,7 +144,6 @@ export default async function handler(req, res) {
         } catch (e) {}
 
         return res.status(200).json({ reply: replyText });
-
       } catch (gitErr) {
         return res.status(200).json({ reply: "Apologies boss, terminal fault in repository deployment layers." });
       }
@@ -149,7 +165,6 @@ export default async function handler(req, res) {
       return res.status(200).json({ reply: replyText });
     }
 
-    // Standard Flow
     cloudHistory.push(latestUserMessage);
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
     let messages = [systemMessage, ...cloudHistory];
@@ -195,7 +210,6 @@ export default async function handler(req, res) {
       const toolCall = messageOut.tool_calls[0];
       const args = JSON.parse(toolCall.function.arguments);
 
-      // SEARCH TOOL
       if (toolCall.function.name === "web_search") {
         const tavilyResponse = await fetch("https://api.tavily.com/search", {
           method: "POST",
@@ -217,7 +231,6 @@ export default async function handler(req, res) {
         finalReply = secondData.choices?.[0]?.message?.content || "Core failed to synthesize speech.";
       }
 
-      // CODE UPDATE TOOL (Saves to Redis buffer safely)
       if (toolCall.function.name === "update_code") {
         try {
           await fetch(redisUrl, {
@@ -234,7 +247,6 @@ export default async function handler(req, res) {
       finalReply = messageOut?.content || "No response generated, sir.";
     }
 
-    // SAVE HISTORY
     if (finalReply) {
       cloudHistory.push({ role: "assistant", content: finalReply });
       if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
@@ -250,3 +262,4 @@ export default async function handler(req, res) {
     return res.status(200).json({ reply: "System error in Stark cognitive core, boss." });
   }
 }
+

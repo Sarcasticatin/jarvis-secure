@@ -66,7 +66,7 @@
     let recognition;
     const synth = window.speechSynthesis;
     let isListening = false;
-    let shouldBeListening = false; // Persistent core state tracker
+    let shouldBeListening = false; 
     let currentSpeechText = '';
     let silenceTimer = null;
     let conversationHistory = [];
@@ -84,7 +84,7 @@
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = false; // iOS rules clear rakhne ke liye single triggers behtar hain
+      recognition.continuous = false;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
 
@@ -119,7 +119,6 @@
       };
 
       recognition.onerror = (e) => {
-        console.log("Recognition system redirecting...");
         if (shouldBeListening) restartMicLoop();
       };
       
@@ -171,7 +170,6 @@
       shouldBeListening = true;
       restartMicLoop();
       
-      // Audio seed context bypass
       const silentSeed = new SpeechSynthesisUtterance(' ');
       silentSeed.volume = 0;
       synth.speak(silentSeed);
@@ -209,7 +207,6 @@
       stopMicPure();
       synth.cancel();
 
-      // UI Text instant set karo taki text screen par rahe
       updateUI('speaking', '🔊', 'JARVIS', responseText);
       
       const utterance = new SpeechSynthesisUtterance(responseText);
@@ -256,12 +253,13 @@
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-    // 🔄 AUTOMATIC POKE HEARTBEAT (With Real-Time Text Render Fix)
+    // 🔄 AUTOMATIC POKE HEARTBEAT (Refined)
     setInterval(async () => {
+      // Sirf tab trigger hoga agar app active hai aur Jarvis abhi baat nahi kar raha
       if (!shouldBeListening || synth.speaking || isListening) return;
       
+      console.log("DEBUG: Sending proactive poke..."); 
       try {
-        acquireWakeLock();
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -270,18 +268,19 @@
         
         if (!response.ok) return;
         const data = await response.json();
-        const proactiveText = data.speak || data.reply;
         
-        if (proactiveText && proactiveText.trim().length > 0) {
-          stopMicPure();
-          conversationHistory.push({ role: 'assistant', content: proactiveText });
+        if (data.speak && data.speak.trim().length > 0) {
+          console.log("Jarvis initiated:", data.speak);
+          conversationHistory.push({ role: 'assistant', content: data.speak });
           if (conversationHistory.length > 15) conversationHistory.shift();
-          speak(proactiveText);
+          speak(data.speak);
         }
-      } catch (err) {}
-    }, 20000);
+      } catch (err) {
+        console.error("DEBUG: Poke failed");
+      }
+    }, 60000); // 60 seconds
 
-    // Hidden Hardware Self-Heal Guard (Keeps stream un-crashable)
+    // Hidden Hardware Self-Heal Guard
     setInterval(() => {
       if (shouldBeListening && !isListening && !synth.speaking) {
         restartMicLoop();

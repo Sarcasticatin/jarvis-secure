@@ -1,13 +1,10 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Jarvis Core</title>
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="JARVIS">
-  
+  <title>Jarvis Main Console</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background-color: #000; font-family: monospace; }
@@ -17,7 +14,9 @@
       0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
       50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
     }
-    @keyframes spin-dashed { to { transform: rotate(360deg); } }
+    @keyframes spin-dashed {
+      to { transform: rotate(360deg); }
+    }
     
     .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
     .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
@@ -26,11 +25,11 @@
 </head>
 <body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
 
-  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
+  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12">
     
     <div class="text-center w-full">
-      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL ACTIVATED</div>
-      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS MAIN CORE</h1>
+      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK SYSTEMS INITIALIZED</div>
+      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS CORE CONSOLE</h1>
       <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
     </div>
 
@@ -38,26 +37,24 @@
       <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
         <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
           <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
-          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO START</span>
+          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO WAKE</span>
         </div>
       </div>
     </div>
 
     <div class="w-full text-center max-h-24 overflow-y-auto px-4">
-      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
+      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM ONLINE // READY</p>
     </div>
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
-      <div>MODE: PWA_ACTIVE</div>
-      <div>PROACTIVE: RE-ARMED 🛰️</div>
+      <div>LOC: MOBILE_IOS</div>
+      <div>CORE: GPT_4O_MINI</div>
+      <div>MEMORY: ACTIVE_12X</div>
     </div>
 
   </div>
 
   <script>
-    let wakeLock = null;
-    const wlStatus = document.getElementById('wlStatus');
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
@@ -68,37 +65,21 @@
     let isListening = false;
     let currentSpeechText = '';
     let silenceTimer = null;
+
+    // 🧠 COGNITIVE MEMORY ARRAY (Stores recent conversation history)
     let conversationHistory = [];
 
-    // 🔒 NATIVE WAKE LOCK (Secure Background Layer)
-    async function acquireWakeLock() {
-      if ('wakeLock' in navigator) {
-        try {
-          wakeLock = await navigator.wakeLock.request('screen');
-          wlStatus.innerText = "STARK SHIELD: ENFORCED 🛡️";
-          wlStatus.className = "text-green-400 font-bold animate-pulse";
-          
-          wakeLock.addEventListener('release', () => {
-            wakeLock = null;
-            if (isListening) acquireWakeLock();
-          });
-        } catch (err) { console.log("WakeLock pending..."); }
-      }
-    }
-
-    // Speech Recognition Setup
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
+      recognition.continuous = true; 
+      recognition.interimResults = true; 
+      recognition.lang = 'en-US'; 
 
       recognition.onstart = () => {
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-        acquireWakeLock();
       };
 
       recognition.onresult = (event) => {
@@ -106,8 +87,11 @@
         let finalTranscript = '';
         
         for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
-          else interimTranscript += event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript;
+          } else {
+            interimTranscript += event.results[i][0].transcript;
+          }
         }
         
         currentSpeechText = finalTranscript || interimTranscript;
@@ -124,24 +108,23 @@
         }
       };
 
-      recognition.onerror = (e) => {
+      recognition.onerror = (e) => { 
         console.error("Mic error:", e);
         if (currentSpeechText.trim().length > 0) {
           handleForceSubmit();
         } else {
           isListening = false;
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Stream interrupted. Re-arming...');
-          restartMicLoop();
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Click core to retry.');
         }
       };
       
-      recognition.onend = () => {
+      recognition.onend = () => { 
         if (isListening) {
           handleForceSubmit();
-        } else {
-          restartMicLoop();
         }
       };
+    } else {
+      subtitleText.innerText = "Speech engine not supported.";
     }
 
     function handleForceSubmit() {
@@ -157,17 +140,13 @@
         processSpeech(textToSend);
       } else {
         resetUI();
-        restartMicLoop();
       }
     }
 
     coreButton.addEventListener('click', () => {
-      acquireWakeLock();
-      
       if (synth && synth.speaking) {
         synth.cancel();
         resetUI();
-        restartMicLoop();
         return;
       }
       
@@ -191,11 +170,18 @@
     });
 
     async function processSpeech(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
+      updateUI('thinking', '⚡', 'THINKING', 'Consulting database...');
+      
+      // 1. User ki baat Memory me push karo
       conversationHistory.push({ role: 'user', content: text });
-      if (conversationHistory.length > 12) conversationHistory.shift();
+      
+      // Memory check: Last 12 messages tak hi simit rakhein taaki response fast ho
+      if (conversationHistory.length > 12) {
+        conversationHistory.shift();
+      }
 
       try {
+        // 2. Poori 'history' ko backend par bhejo
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -203,43 +189,56 @@
         });
         
         if (!response.ok) throw new Error(`Status: ${response.status}`);
-        const data = await response.json();
         
+        const data = await response.json();
         if (data.reply) {
+          // 3. Jarvis ka reply bhi Memory me push karo
           conversationHistory.push({ role: 'assistant', content: data.reply });
-          if (conversationHistory.length > 12) conversationHistory.shift();
+          if (conversationHistory.length > 12) {
+            conversationHistory.shift();
+          }
+          
           speak(data.reply);
         } else {
-          updateUI('idle', '🎙️', 'TAP TO WAKE', 'No response received.');
-          restartMicLoop();
+          updateUI('idle', '🎙️', 'TAP TO WAKE', 'Stark core returned no response.');
         }
       } catch (err) {
-        updateUI('idle', '⚠️', 'ERROR', `ERROR: ${err.message}`);
-        restartMicLoop();
+        console.error(err);
+        updateUI('idle', '⚠️', 'ERROR', `CONNECTION_ERROR: ${err.message}`);
       }
     }
 
     function speak(responseText) {
       if (!synth) return;
-      synth.cancel();
+      synth.cancel(); 
 
       updateUI('speaking', '🔊', 'JARVIS', responseText);
+
       const utterance = new SpeechSynthesisUtterance(responseText);
       const voices = synth.getVoices();
       
       let jarvisVoice = 
         voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) ||
         voices.find(v => v.lang === 'en-US' && v.name.includes('Siri')) ||
-        voices.find(v => v.lang.startsWith('en-GB'));
+        voices.find(v => v.lang.startsWith('en-') && (v.name.includes('Premium') || v.name.includes('Enhanced'))) ||
+        voices.find(v => v.lang.startsWith('en-GB')) ||
+        voices.find(v => v.lang.startsWith('en-US')) ||
+        voices.find(v => v.lang.startsWith('en'));
                         
-      if (jarvisVoice) utterance.voice = jarvisVoice;
+      if (jarvisVoice) {
+        utterance.voice = jarvisVoice;
+      }
+      
       utterance.volume = 1.0;
       utterance.rate = 1.0;   
       utterance.pitch = 0.92;  
 
-      utterance.onend = () => { resetUI(); restartMicLoop(); };
-      utterance.onerror = () => { resetUI(); restartMicLoop(); };
-      
+      utterance.onend = () => { 
+        resetUI(); 
+        restartMicLoop();
+      };
+
+      utterance.onerror = () => { resetUI(); };
       synth.speak(utterance);
     }
 
@@ -248,7 +247,7 @@
         if (!isListening) {
           try { recognition.start(); } catch(e) {}
         }
-      }, 300);
+      }, 400);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -269,44 +268,6 @@
       }
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
-
-    // 🔄 RESTORED PROACTIVE POKE ENGINE LOOP
-    setInterval(async () => {
-      try {
-        acquireWakeLock();
-        
-        const response = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'poke' }) 
-        });
-        
-        if (!response.ok) return;
-        const data = await response.json();
-        
-        // Dono patterns check karenge (data.speak ya data.reply)
-        const proactiveText = data.speak || data.reply;
-        
-        if (proactiveText && proactiveText.trim().length > 0) {
-          // Jab Jarvis khud se bolega, toh safe side mic loop ko pause karenge temporary
-          if (isListening) {
-            try { recognition.stop(); } catch(e) {}
-            isListening = false;
-          }
-          
-          // History sync
-          conversationHistory.push({ role: 'assistant', content: proactiveText });
-          if (conversationHistory.length > 12) conversationHistory.shift();
-          
-          // Trigger Audio Speech
-          speak(proactiveText);
-        }
-      } catch (err) { console.log("Proactive heartbeat sleep pass..."); }
-    }, 25000); // Har 25 seconds me poke stream check hogi
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') acquireWakeLock();
-    });
   </script>
 </body>
 </html>

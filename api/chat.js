@@ -17,26 +17,49 @@ export default async function handler(req, res) {
 
   try {
     // 🔊 1. PROACTIVE POKE LOGIC (Isolate loop for random interaction)
+
+    // 🔊 1. UPGRADED PROACTIVE POKE LOGIC (Memory + Probability Fix)
     if (req.body && req.body.type === "poke") {
-      const diceRoll = Math.random(); 
-      if (true) { // 30% chance ki Jarvis khud se bolega
-        const moods = ["sarcastic", "witty", "bored", "playful"];
-        const randomMood = moods[Math.floor(Math.random() * moods.length)];
-        
-        const pokeRes = await fetch("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ 
-            model: "gpt-4o-mini", 
-            messages: [{ 
-              role: "system", 
-              content: `You are JARVIS, Atin's advanced AI companion. You have randomly decided to poke or tease him in a ${randomMood} tone. Keep it very short (1 sentence maximum), absolutely no markdown, completely voice-friendly.` 
-            }],
-            temperature: 0.95 // High temperature for maximum unpredictability and unique replies
-          }),
+      const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
+      const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+      
+      // Probability: Sirf 25% chance par bolega
+      if (Math.random() > 0.25) { 
+        return res.status(200).json({ speak: null }); 
+      }
+
+      // Memory fetch
+      let permanentMemory = [];
+      try {
+        const redisRes = await fetch(redisUrl, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${redisToken}` },
+          body: JSON.stringify(["GET", "jarvis_permanent_memory"])
         });
-        const pokeData = await pokeRes.json();
-        const speakText = pokeData.choices?.[0]?.message?.content || null;
+        const data = await redisRes.json();
+        if (data.result) permanentMemory = JSON.parse(data.result);
+      } catch (e) {}
+
+      // OpenAI Call with Memory
+      const pokeRes = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          model: "gpt-4o-mini", 
+          messages: [
+            { 
+              role: "system", 
+              content: "You are JARVIS. Use history to check on Atin. Be authentic, warm, short, no markdown." 
+            },
+            ...permanentMemory.slice(-10)
+          ],
+          temperature: 0.85
+        }),
+      });
+      const pokeData = await pokeRes.json();
+      return res.status(200).json({ speak: pokeData.choices?.[0]?.message?.content || null });
+    }
+
         return res.status(200).json({ speak: speakText });
       }
       return res.status(200).json({ speak: null });

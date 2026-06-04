@@ -20,7 +20,7 @@ export default async function handler(req, res) {
     // 🔊 1. PROACTIVE POKE LOGIC
     if (req.body && req.body.type === "poke") {
       // Probability: 25% chance
-      if (Math.random() > 0.25) { 
+      if (Math.random() > 0.9) { 
         return res.status(200).json({ speak: null }); 
       }
 

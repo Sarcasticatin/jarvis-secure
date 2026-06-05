@@ -19,7 +19,6 @@ export default async function handler(req, res) {
   try {
     // 🔊 1. PROACTIVE POKE LOGIC
     if (req.body && req.body.type === "poke") {
-      // Probability: 100% chance
       if (Math.random() > 0.99) { 
         return res.status(200).json({ speak: null }); 
       }
@@ -48,7 +47,39 @@ export default async function handler(req, res) {
         }),
       });
       const pokeData = await pokeRes.json();
-      return res.status(200).json({ speak: pokeData.choices?.[0]?.message?.content || null });
+      const speakText = pokeData.choices?.[0]?.message?.content || null;
+
+      // 🎙️ ELEVENLABS INTEGRATION FOR POKE
+      if (speakText && process.env.ELEVENLABS_API_KEY) {
+        try {
+          const voiceId = process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM"; // Default Rachel Voice
+          const elevenRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+            method: "POST",
+            headers: {
+              "xi-api-key": process.env.ELEVENLABS_API_KEY,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              text: speakText,
+              model_id: "eleven_turbo_v2", // FREE tier ke liye bulletproof model
+              voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+            })
+          });
+
+          if (elevenRes.ok) {
+            const audioBuffer = await elevenRes.arrayBuffer();
+            const base64Audio = Buffer.from(audioBuffer).toString("base64");
+            return res.status(200).json({ speak: speakText, audio: base64Audio });
+          } else {
+            console.error("ElevenLabs error logs:", await elevenRes.text());
+          }
+        } catch (elErr) {
+          console.error("ElevenLabs connection error:", elErr);
+        }
+      }
+
+      // Fallback agar ElevenLabs token na chale ya key na ho
+      return res.status(200).json({ speak: speakText });
     }
 
     // 💬 2. STANDARD CHAT FLOW
@@ -186,51 +217,29 @@ export default async function handler(req, res) {
       await fetch(UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory.slice(-20))]) });
     }
 
+    // 🎙️ ELEVENLABS INTEGRATION FOR STANDARD CHAT
+    if (finalReply && process.env.ELEVENLABS_API_KEY) {
+      try {
+        const voiceId = process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
+        const elevenRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+          method: "POST",
+          headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({ text: finalReply, model_id: "eleven_turbo_v2", voice_settings: { stability: 0.5, similarity_boost: 0.75 } })
+        });
+        if (elevenRes.ok) {
+          const audioBuffer = await elevenRes.arrayBuffer();
+          const base64Audio = Buffer.from(audioBuffer).toString("base64");
+          return res.status(200).json({ reply: finalReply, audio: base64Audio });
+        }
+      } catch (e) {
+        console.error("Standard Chat ElevenLabs error:", e);
+      }
+    }
+
     return res.status(200).json({ reply: finalReply });
 
   } catch (error) {
     return res.status(200).json({ reply: "System error in Stark cognitive core, boss." });
   }
-  }
-  
-  /**
- * PROACTIVE POKE MODULE
- * Ye logic background mein random intervals pe trigger hoga.
- */
-
-async function initProactivePoke() {
-  // Random delay: 30 seconds (30000ms) se 90 seconds (90000ms) ke beech
-  const randomDelay = Math.floor(Math.random() * (90000 - 30000) + 30000);
-
-  setTimeout(async () => {
-    try {
-      // API call to backend 'poke' endpoint
-      const response = await fetch('/api/chat', { 
-        method: 'POST', 
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'poke' }) 
-      });
-      
-      const data = await response.json();
-      
-      // Agar backend se text aata hai, toh play kar do
-      if (data && data.speak) {
-        console.log("Jarvis is poking:", data.speak);
-        // Yahan apne us function ko call karo jo audio play karta hai (e.g., playAudio(data.speak))
-        // Agar function ka naam kuch aur hai, toh yahan wahi likhna
-        playAudio(data.speak); 
-      }
-    } catch (err) {
-      console.error("Poke sequence error:", err);
-    }
-
-    // Recursive call: Logic khatam hone ke baad wapas shuru karo (Infinite Loop)
-    initProactivePoke();
-  }, randomDelay);
 }
-
-// App load hote hi isse call kar do
-// (Agar tumhara setup React hai, toh isse useEffect mein dalna)
-initProactivePoke();
-
 

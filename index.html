@@ -3,54 +3,98 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Jarvis Core</title>
+  <title>Jarvis Core Terminal</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="JARVIS">
   
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body { background-color: #000; font-family: monospace; }
-    .arc-reactor { transition: all 0.5s ease; }
+    body { 
+      background-color: #01080e; 
+      font-family: monospace;
+      background-image: 
+        radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.05) 0%, transparent 80%),
+        linear-gradient(rgba(6, 182, 212, 0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(6, 182, 212, 0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 20px 20px, 20px 20px;
+    }
+    
+    .arc-reactor { transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
     
     @keyframes pulse-glow {
-      0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
-      50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
+      0%, 100% { transform: scale(1); box-shadow: 0 0 50px rgba(34,211,238,0.15), inset 0 0 30px rgba(6,182,212,0.1); }
+      50% { transform: scale(1.03); box-shadow: 0 0 90px rgba(34,211,238,0.5), inset 0 0 50px rgba(6,182,212,0.3); }
     }
-    @keyframes spin-dashed { to { transform: rotate(360deg); } }
+    @keyframes spin-clockwise { to { transform: rotate(360deg); } }
+    @keyframes spin-counter { to { transform: rotate(-360deg); } }
     
-    .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
-    .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
-    .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
+    .animate-spin-slow { animation: spin-clockwise 12s linear infinite; }
+    .animate-spin-reverse { animation: spin-counter 8s linear infinite; }
+    
+    .status-listening { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
+    .status-thinking { animation: pulse-glow 1s infinite ease-in-out; border-style: double !important; border-color: #f59e0b !important; }
+    .status-speaking { animation: pulse-glow 1.2s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.08) !important; }
+
+    /* HUD Corner Elements */
+    .hud-corner { width: 12px; height: 12px; border-color: rgba(6, 182, 212, 0.4); position: absolute; }
   </style>
 </head>
-<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
+<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none px-4">
 
-  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
+  <!-- Holographic Terminal Outer Border -->
+  <div class="relative flex flex-col items-center justify-between h-[90vh] max-w-md w-full px-6 py-10 border border-cyan-500/10 bg-slate-950/40 backdrop-blur-md rounded-xl shadow-[0_0_40px_rgba(0,0,0,0.8)]">
     
-    <div class="text-center w-full">
-      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL ACTIVATED</div>
-      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS MAIN CORE</h1>
+    <!-- Stark HUD Tech Corners -->
+    <div class="hud-corner top-4 left-4 border-t-2 border-l-2"></div>
+    <div class="hud-corner top-4 right-4 border-t-2 border-r-2"></div>
+    <div class="hud-corner bottom-4 left-4 border-b-2 border-l-2"></div>
+    <div class="hud-corner bottom-4 right-4 border-b-2 border-r-2"></div>
+
+    <!-- Header System Analytics -->
+    <div class="text-center w-full relative">
+      <div class="absolute right-0 top-0 text-[8px] text-cyan-400/40 animate-pulse">SYS_SYS_V3.82</div>
+      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1 font-semibold">STARK SYSTEM PROTOCOL ACTIVE</div>
+      <h1 class="text-2xl font-black tracking-[0.25em] text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-300 to-cyan-500 drop-shadow-[0_0_15px_rgba(34,211,238,0.3)]">JARVIS CORE</h1>
       <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
     </div>
 
-    <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
-      <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
-        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
-          <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
-          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO START</span>
+    <!-- Main Arc Reactor HUD Grid Component -->
+    <div class="relative flex items-center justify-center w-72 h-72">
+      <!-- Outer Decorative Tech Ring -->
+      <div class="absolute w-72 h-72 rounded-full border border-dashed border-cyan-500/10 animate-spin-slow"></div>
+      <div class="absolute w-[270px] h-[270px] rounded-full border border-cyan-500/5 animate-spin-reverse"></div>
+      
+      <!-- Primary Core Button Interaction Segment -->
+      <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_30px_rgba(6,182,212,0.15)] bg-slate-950/80 z-20">
+        <div id="innerRing" class="w-52 h-52 rounded-full border border-cyan-500/10 flex items-center justify-center relative">
+          <!-- Multi-layered Core Vector Rings -->
+          <div class="absolute inset-2 rounded-full border border-dashed border-cyan-400/20 animate-spin-slow"></div>
+          <div class="absolute inset-6 rounded-full border border-zinc-800/80"></div>
+          
+          <div class="w-36 h-36 rounded-full border border-cyan-500/30 bg-cyan-950/10 flex flex-col items-center justify-center text-center p-4 shadow-[0_0_20px_rgba(6,182,212,0.05)]">
+            <span id="coreIcon" class="text-3xl mb-1 drop-shadow-[0_0_8px_rgba(6,182,212,0.6)]">🦾</span>
+            <span id="coreStatusText" class="text-[10px] tracking-[0.15em] uppercase font-black text-cyan-400/80">INITIALIZING</span>
+          </div>
         </div>
       </div>
     </div>
 
-    <div class="w-full text-center max-h-24 overflow-y-auto px-4">
-      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
+    <!-- Telemetry Display Screen (Subtitles) -->
+    <div class="w-full text-center max-h-28 overflow-y-auto px-4 py-2 border-y border-cyan-500/5 bg-slate-950/30 rounded-md">
+      <p id="subtitleText" class="text-xs text-zinc-400 tracking-wide font-medium leading-relaxed uppercase">SYSTEM STANDBY // LINK READY</p>
     </div>
 
-    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
-      <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
-      <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: HYBRID V3 🧠</div>
+    <!-- Footer System Diagnostics Matrix -->
+    <div class="flex flex-col gap-2 w-full border-t border-zinc-900 pt-4 px-2">
+      <div class="flex justify-between text-[9px] text-zinc-500 tracking-wider">
+        <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
+        <div id="audioStatus" class="text-zinc-600 font-medium">AUDIO MODE: STREAMING</div>
+      </div>
+      <div class="flex justify-between text-[8px] text-zinc-600 border-t border-zinc-950 pt-1">
+        <div>MAINFRAME: PWA_SECURE</div>
+        <div>MATRIX: HYBRID COGNITIVE ENGINE V3</div>
+      </div>
     </div>
 
   </div>
@@ -58,6 +102,7 @@
   <script>
     let wakeLock = null;
     const wlStatus = document.getElementById('wlStatus');
+    const audioStatus = document.getElementById('audioStatus');
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
@@ -67,6 +112,8 @@
     const synth = window.speechSynthesis;
     let isListening = false;
     let shouldBeListening = false; 
+    let isJarvisSpeaking = false; // Unified flagship tracker for browser voice & ElevenLabs audio
+    let currentAudio = null; // Instantiated binary stream voice buffer
     let currentSpeechText = '';
     let silenceTimer = null;
     let conversationHistory = [];
@@ -76,7 +123,7 @@
         try {
           wakeLock = await navigator.wakeLock.request('screen');
           wlStatus.innerText = "STARK SHIELD: ENFORCED 🛡️";
-          wlStatus.className = "text-green-400 font-bold animate-pulse";
+          wlStatus.className = "text-cyan-400 font-bold animate-pulse";
         } catch (err) { console.log("WakeLock pending..."); }
       }
     }
@@ -91,7 +138,7 @@
       recognition.onstart = () => {
         isListening = true;
         currentSpeechText = '';
-        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+        updateUI('listening', '🔴', 'LISTENING', 'Listening closely, sir...');
         acquireWakeLock();
       };
 
@@ -124,7 +171,7 @@
       
       recognition.onend = () => {
         isListening = false;
-        if (shouldBeListening && !synth.speaking) {
+        if (shouldBeListening && !isJarvisSpeaking) {
           restartMicLoop();
         }
       };
@@ -153,8 +200,10 @@
     coreButton.addEventListener('click', () => {
       acquireWakeLock();
       
-      if (synth && synth.speaking) {
-        synth.cancel();
+      if (isJarvisSpeaking) {
+        if (synth) synth.cancel();
+        if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+        isJarvisSpeaking = false;
         shouldBeListening = true;
         restartMicLoop();
         return;
@@ -172,11 +221,11 @@
       
       const silentSeed = new SpeechSynthesisUtterance(' ');
       silentSeed.volume = 0;
-      synth.speak(silentSeed);
+      if (synth) synth.speak(silentSeed);
     });
 
     async function processSpeech(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
+      updateUI('thinking', '⚡', 'THINKING', 'Processing mainframe uplink...');
       conversationHistory.push({ role: 'user', content: text });
       if (conversationHistory.length > 15) conversationHistory.shift();
 
@@ -192,24 +241,60 @@
         
         if (data.reply) {
           conversationHistory.push({ role: 'assistant', content: data.reply });
-          speak(data.reply);
+          playJarvisAudio(data.reply, data.audio);
         } else {
           restartMicLoop();
         }
       } catch (err) {
-        updateUI('idle', '⚠️', 'ERROR', `Error syncing data stream.`);
+        updateUI('idle', '⚠️', 'ERROR', `Telemetry transmission drop.`);
         restartMicLoop();
       }
     }
 
-    function speak(responseText) {
-      if (!synth) return;
+    // 🎙️ TRIPLE-CHAIN AUDIO ENGINE (ElevenLabs -> WebSpeech Local Fallback)
+    function playJarvisAudio(responseText, base64Audio) {
       stopMicPure();
-      synth.cancel();
+      if (synth) synth.cancel();
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
 
+      isJarvisSpeaking = true;
       updateUI('speaking', '🔊', 'JARVIS', responseText);
-      
-      const utterance = new SpeechSynthesisUtterance(responseText);
+
+      if (base64Audio) {
+        audioStatus.innerText = "AUDIO MODE: ELEVEN_LABS 💎";
+        audioStatus.className = "text-cyan-400 font-medium";
+        
+        const audioSrc = `data:audio/mpeg;base64,${base64Audio}`;
+        currentAudio = new Audio(audioSrc);
+        
+        currentAudio.onended = () => {
+          isJarvisSpeaking = false;
+          if (shouldBeListening) restartMicLoop();
+        };
+        currentAudio.onerror = () => {
+          console.error("Stream error, activating fallback layer...");
+          executeLocalSpeechFallback(responseText);
+        };
+        
+        currentAudio.play().catch(e => {
+          console.warn("Core locked or streaming failed. Retrying natively...", e);
+          executeLocalSpeechFallback(responseText);
+        });
+      } else {
+        executeLocalSpeechFallback(responseText);
+      }
+    }
+
+    function executeLocalSpeechFallback(text) {
+      if (!synth) {
+        isJarvisSpeaking = false;
+        if (shouldBeListening) restartMicLoop();
+        return;
+      }
+      audioStatus.innerText = "AUDIO MODE: LOCAL_SYNTH 🌐";
+      audioStatus.className = "text-amber-500 font-medium";
+
+      const utterance = new SpeechSynthesisUtterance(text);
       const voices = synth.getVoices();
       let jarvisVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) || voices.find(v => v.lang.startsWith('en-GB'));
       if (jarvisVoice) utterance.voice = jarvisVoice;
@@ -219,9 +304,11 @@
       utterance.pitch = 0.95;  
 
       utterance.onend = () => {
+        isJarvisSpeaking = false;
         if (shouldBeListening) restartMicLoop();
       };
       utterance.onerror = () => {
+        isJarvisSpeaking = false;
         if (shouldBeListening) restartMicLoop();
       };
       
@@ -229,7 +316,7 @@
     }
 
     function restartMicLoop() {
-      if (synth.speaking) return; 
+      if (isJarvisSpeaking) return; 
       setTimeout(() => {
         if (!isListening && shouldBeListening) {
           try { recognition.start(); } catch(e) {}
@@ -242,23 +329,31 @@
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
-      if(statusClass === 'speaking') subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
-      else subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
+      if(statusClass === 'speaking') {
+        subtitleText.className = "text-xs text-cyan-300 font-bold tracking-wide leading-relaxed animate-pulse uppercase";
+      } else if (statusClass === 'listening') {
+        subtitleText.className = "text-xs text-red-400 font-bold tracking-wide leading-relaxed uppercase";
+        coreStatusText.className = "text-[10px] tracking-[0.15em] uppercase font-black text-red-500 animate-pulse";
+      } else {
+        subtitleText.className = "text-xs text-zinc-400 tracking-wide font-medium leading-relaxed uppercase";
+        coreStatusText.className = "text-[10px] tracking-[0.15em] uppercase font-black text-cyan-400/80";
+      }
     }
 
     function resetUI() {
-      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
+      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_30px_rgba(6,182,212,0.15)] bg-slate-950/80";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
-      subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
+      coreStatusText.className = "text-[10px] tracking-[0.15em] uppercase font-black text-cyan-400/80";
+      subtitleText.className = "text-xs text-zinc-400 tracking-wide font-medium leading-relaxed uppercase";
+      subtitleText.innerText = "SYSTEM STANDBY // LINK READY";
     }
 
-    // 🔄 AUTOMATIC POKE HEARTBEAT (Refined)
+    // 🔄 AUTOMATIC POKE HEARTBEAT (Sync upgraded for Premium Audio Transmission)
     setInterval(async () => {
-      // Sirf tab trigger hoga agar app active hai aur Jarvis abhi baat nahi kar raha
-      if (!shouldBeListening || synth.speaking || isListening) return;
+      if (!shouldBeListening || isJarvisSpeaking || isListening) return;
       
-      console.log("DEBUG: Sending proactive poke..."); 
+      console.log("DEBUG: Launching deep network proactive poke query..."); 
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
@@ -270,19 +365,21 @@
         const data = await response.json();
         
         if (data.speak && data.speak.trim().length > 0) {
-          console.log("Jarvis initiated:", data.speak);
+          console.log("Jarvis transmission initialized:", data.speak);
           conversationHistory.push({ role: 'assistant', content: data.speak });
           if (conversationHistory.length > 15) conversationHistory.shift();
-          speak(data.speak);
+          
+          // Route data directly into the dual play engine
+          playJarvisAudio(data.speak, data.audio);
         }
       } catch (err) {
-        console.error("DEBUG: Poke failed");
+        console.error("DEBUG: Core link loop transmission drop.");
       }
-    }, 60000); // 60 seconds
+    }, 60000); // 60 seconds interval sequence
 
-    // Hidden Hardware Self-Heal Guard
+    // System Hardware Automation Guard Loop
     setInterval(() => {
-      if (shouldBeListening && !isListening && !synth.speaking) {
+      if (shouldBeListening && !isListening && !isJarvisSpeaking) {
         restartMicLoop();
       }
     }, 3000);
@@ -290,6 +387,9 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && shouldBeListening) restartMicLoop();
     });
+
+    // Fire Initial HUD State
+    setTimeout(() => { resetUI(); }, 500);
   </script>
 </body>
 </html>

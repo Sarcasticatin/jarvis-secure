@@ -190,6 +190,46 @@ export default async function handler(req, res) {
 
   } catch (error) {
     return res.status(200).json({ reply: "System error in Stark cognitive core, boss." });
-  }
+  
+  
+  /**
+ * PROACTIVE POKE MODULE
+ * Ye logic background mein random intervals pe trigger hoga.
+ */
+
+async function initProactivePoke() {
+  // Random delay: 30 seconds (30000ms) se 90 seconds (90000ms) ke beech
+  const randomDelay = Math.floor(Math.random() * (90000 - 30000) + 30000);
+
+  setTimeout(async () => {
+    try {
+      // API call to backend 'poke' endpoint
+      const response = await fetch('/api/chat', { 
+        method: 'POST', 
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'poke' }) 
+      });
+      
+      const data = await response.json();
+      
+      // Agar backend se text aata hai, toh play kar do
+      if (data && data.speak) {
+        console.log("Jarvis is poking:", data.speak);
+        // Yahan apne us function ko call karo jo audio play karta hai (e.g., playAudio(data.speak))
+        // Agar function ka naam kuch aur hai, toh yahan wahi likhna
+        playAudio(data.speak); 
+      }
+    } catch (err) {
+      console.error("Poke sequence error:", err);
+    }
+
+    // Recursive call: Logic khatam hone ke baad wapas shuru karo (Infinite Loop)
+    initProactivePoke();
+  }, randomDelay);
 }
+
+// App load hote hi isse call kar do
+// (Agar tumhara setup React hai, toh isse useEffect mein dalna)
+initProactivePoke();
+
 

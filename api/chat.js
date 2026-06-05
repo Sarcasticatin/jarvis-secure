@@ -190,7 +190,8 @@ export default async function handler(req, res) {
 
   } catch (error) {
     return res.status(200).json({ reply: "System error in Stark cognitive core, boss." });
-  
+  }
+  }
   
   /**
  * PROACTIVE POKE MODULE

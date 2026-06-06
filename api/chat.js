@@ -10,7 +10,8 @@ export default async function handler(req, res) {
   try {
     // 🔊 1. PROACTIVE POKE LOGIC
     if (req.body && req.body.type === "poke") {
-      if (Math.random() > 0.99) return res.status(200).json({ speak: null });
+      // 30% chance of speaking (Probability check)
+      if (Math.random() > 0.3) return res.status(200).json({ speak: null });
 
       let permanentMemory = [];
       try {
@@ -54,23 +55,19 @@ export default async function handler(req, res) {
     let cloudHistory = [];
     let pendingUpdate = null;
 
+    // PERFORMANCE OPTIMIZATION: Parallel Fetching
     try {
-      const redisGetRes = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
-        body: JSON.stringify(["GET", "jarvis_permanent_memory"])
-      });
+      const [redisGetRes, redisPendingRes] = await Promise.all([
+        fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["GET", "jarvis_permanent_memory"]) }),
+        fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["GET", "jarvis_pending_code"]) })
+      ]);
+      
       const redisGetData = await redisGetRes.json();
-      if (redisGetData.result) cloudHistory = JSON.parse(redisGetData.result);
-
-      const redisPendingRes = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
-        body: JSON.stringify(["GET", "jarvis_pending_code"])
-      });
       const redisPendingData = await redisPendingRes.json();
+      
+      if (redisGetData.result) cloudHistory = JSON.parse(redisGetData.result);
       if (redisPendingData.result) pendingUpdate = JSON.parse(redisPendingData.result);
-    } catch (dbErr) { console.error("DB Error:", dbErr); }
+    } catch (dbErr) { console.error("DB Parallel Fetch Error:", dbErr); }
 
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
 
@@ -144,10 +141,11 @@ export default async function handler(req, res) {
 
     if (finalReply) {
       cloudHistory.push({ role: "assistant", content: finalReply });
-      await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory.slice(-20))]) });
+      // Only keep last 20
+      const truncatedHistory = cloudHistory.slice(-20);
+      await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(truncatedHistory)]) });
     }
 
-    // Only returning reply, no audio
     return res.status(200).json({ reply: finalReply });
 
   } catch (error) {

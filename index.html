@@ -2,56 +2,102 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        body { background-color: #050505; color: white; font-family: 'Inter', sans-serif; }
-        .orb { width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle, #22d3ee, #0891b2); box-shadow: 0 0 40px rgba(6, 182, 212, 0.4); transition: all 0.5s ease; cursor: pointer; }
-        .listening { box-shadow: 0 0 60px #ef4444; background: radial-gradient(circle, #f87171, #b91c1c); transform: scale(1.1); }
-        .thinking { box-shadow: 0 0 60px #eab308; background: radial-gradient(circle, #facc15, #a16207); animation: spin 2s linear infinite; }
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-        .chat-msg { max-width: 85%; padding: 12px 18px; border-radius: 20px; margin: 8px 0; }
-        .user-msg { background: #1e293b; align-self: flex-end; color: #bae6fd; }
-        .jarvis-msg { background: #0f172a; align-self: flex-start; color: #f1f5f9; border-left: 2px solid #06b6d4; }
+        body { background-color: #050505; color: white; overflow: hidden; font-family: sans-serif; }
+        
+        /* The Orb - The "Alive" Element */
+        .orb { 
+            width: 150px; height: 150px; border-radius: 50%; 
+            background: radial-gradient(circle, #22d3ee, #0891b2); 
+            box-shadow: 0 0 50px rgba(6, 182, 212, 0.3);
+            transition: all 0.4s ease;
+        }
+        /* Active States */
+        .listening { transform: scale(1.2); box-shadow: 0 0 80px #ef4444; background: radial-gradient(circle, #f87171, #991b1b); }
+        .speaking { transform: scale(1.1); animation: pulse-rhythmic 1.5s infinite; box-shadow: 0 0 100px #22d3ee; }
+        
+        @keyframes pulse-rhythmic {
+            0%, 100% { transform: scale(1.1); opacity: 1; }
+            50% { transform: scale(1.25); opacity: 0.8; }
+        }
+
+        /* Chat Bubbles */
+        .chat-area { height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; padding: 20px; }
+        .msg { padding: 12px 20px; border-radius: 18px; max-width: 80%; }
+        .user-msg { align-self: flex-end; background: #1e293b; }
+        .jarvis-msg { align-self: flex-start; background: #0f172a; border-left: 3px solid #22d3ee; }
     </style>
 </head>
-<body class="h-screen flex flex-col items-center justify-between p-6 overflow-hidden">
-    <div id="chatFeed" class="w-full max-w-lg flex-1 overflow-y-auto flex flex-col mb-6"></div>
-    <div class="flex flex-col items-center gap-6 mb-10">
+<body class="h-screen flex flex-col justify-between">
+
+    <!-- Chat Feed -->
+    <div id="chatFeed" class="chat-area custom-scrollbar"></div>
+
+    <!-- Central Interaction Orb -->
+    <div class="flex flex-col items-center justify-center mb-16">
         <div id="orb" class="orb"></div>
-        <p id="statusLabel" class="text-xs uppercase tracking-[0.2em] text-cyan-500 font-bold">TAP TO START</p>
+        <p id="statusLabel" class="mt-6 text-cyan-400 font-bold tracking-widest uppercase text-sm">TAP TO START</p>
     </div>
+
     <script>
         const chatFeed = document.getElementById('chatFeed'), orb = document.getElementById('orb'), statusLabel = document.getElementById('statusLabel');
-        let history = [];
-        const rec = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        let history = [], isSpeaking = false, silenceTimer = null;
         
-        function setOrb(state) {
+        const rec = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        rec.continuous = true;
+        rec.interimResults = true;
+
+        function setOrbState(state) {
             orb.className = 'orb';
             if (state === 'listening') { orb.classList.add('listening'); statusLabel.innerText = "LISTENING..."; }
-            else if (state === 'thinking') { orb.classList.add('thinking'); statusLabel.innerText = "THINKING..."; }
+            else if (state === 'speaking') { orb.classList.add('speaking'); statusLabel.innerText = "JARVIS IS SPEAKING"; }
             else { statusLabel.innerText = "TAP TO START"; }
         }
 
-        rec.onresult = async (e) => {
-            const text = e.results[0][0].transcript;
-            const div = document.createElement('div'); div.className = 'chat-msg user-msg'; div.innerText = text; chatFeed.appendChild(div);
+        rec.onresult = (e) => {
+            clearTimeout(silenceTimer);
+            let transcript = Array.from(e.results).map(r => r[0].transcript).join('');
+            
+            // Auto-submit after 1.5s of silence
+            silenceTimer = setTimeout(async () => {
+                if(transcript.trim().length > 0) {
+                    rec.stop();
+                    processMessage(transcript);
+                }
+            }, 1500);
+        };
+
+        async function processMessage(text) {
+            const div = document.createElement('div'); div.className = 'msg user-msg'; div.innerText = text; chatFeed.appendChild(div);
             history.push({role: 'user', content: text});
-            setOrb('thinking');
             
             const res = await fetch('/api/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ history }) });
             const data = await res.json();
             
-            setOrb('idle');
             if(data.reply) {
-                const jDiv = document.createElement('div'); jDiv.className = 'chat-msg jarvis-msg'; jDiv.innerText = data.reply; chatFeed.appendChild(jDiv);
+                const jDiv = document.createElement('div'); jDiv.className = 'msg jarvis-msg'; jDiv.innerText = data.reply; chatFeed.appendChild(jDiv);
                 history.push({role: 'assistant', content: data.reply});
-                if(data.audio) { new Audio('data:audio/mpeg;base64,' + data.audio).play(); }
-                else { window.speechSynthesis.speak(new SpeechSynthesisUtterance(data.reply)); }
+                
+                // Play Audio and trigger Speaking Animation
+                setOrbState('speaking');
+                if(data.audio) {
+                    const audio = new Audio('data:audio/mpeg;base64,' + data.audio);
+                    audio.onended = () => { setOrbState('idle'); rec.start(); };
+                    audio.play();
+                } else {
+                    const u = new SpeechSynthesisUtterance(data.reply);
+                    u.onend = () => { setOrbState('idle'); rec.start(); };
+                    window.speechSynthesis.speak(u);
+                }
             }
-        };
+        }
 
-        orb.onclick = () => { setOrb('listening'); rec.start(); };
+        orb.onclick = () => { 
+            rec.start(); 
+            setOrbState('listening'); 
+        };
     </script>
 </body>
 </html>

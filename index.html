@@ -1,64 +1,111 @@
-<script>
-    // ... (Keep existing variable declarations: wakeLock, recognition, synth, etc.)
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Jarvis Core Terminal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background-color: #01080e; font-family: monospace; }
+    .arc-reactor { transition: all 0.5s; }
+    @keyframes pulse-glow { 0%, 100% { box-shadow: 0 0 50px rgba(34,211,238,0.15); } 50% { box-shadow: 0 0 90px rgba(34,211,238,0.5); } }
+    .status-listening { animation: pulse-glow 1.5s infinite; border-color: #ef4444 !important; }
+    .status-thinking { animation: pulse-glow 1s infinite; border-color: #f59e0b !important; }
+    .status-speaking { animation: pulse-glow 1.2s infinite; border-color: #22d3ee !important; }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none px-4">
 
+  <div class="relative flex flex-col items-center justify-between h-[90vh] max-w-md w-full px-6 py-10 border border-cyan-500/10 bg-slate-950/40 backdrop-blur-md rounded-xl">
+    <h1 class="text-2xl font-black text-cyan-400">JARVIS CORE</h1>
+    
+    <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 bg-slate-950/80">
+      <div id="coreIcon" class="text-3xl">🦾</div>
+    </div>
+
+    <div class="w-full text-center p-4 border-y border-cyan-500/5 bg-slate-950/30">
+      <p id="subtitleText" class="text-xs text-zinc-400">SYSTEM READY</p>
+    </div>
+    
+    <div class="text-[9px] text-zinc-500" id="wlStatus">STARK SHIELD: IDLE</div>
+  </div>
+
+  <script>
+    // Variables
+    let wakeLock = null, isListening = false, shouldBeListening = false, isJarvisSpeaking = false;
+    let currentAudio = null, conversationHistory = [];
+    const synth = window.speechSynthesis;
+    const coreButton = document.getElementById('coreButton');
+    const subtitleText = document.getElementById('subtitleText');
+
+    // Recognition
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = SpeechRecognition ? new SpeechRecognition() : null;
+
+    if (recognition) {
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.onresult = (e) => {
+        let transcript = Array.from(e.results).map(r => r[0].transcript).join('');
+        subtitleText.innerText = "Hearing: " + transcript;
+      };
+      recognition.onend = () => {
+        if(shouldBeListening && !isJarvisSpeaking) recognition.start();
+      };
+    }
+
+    // Core Logic
     async function processSpeech(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Processing mainframe uplink...');
       conversationHistory.push({ role: 'user', content: text });
-      if (conversationHistory.length > 15) conversationHistory.shift();
-
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ history: conversationHistory })
         });
-        
         const data = await response.json();
-        
         if (data.reply) {
-          // Add AI response to history
           conversationHistory.push({ role: 'assistant', content: data.reply });
-          
-          // Logic: If it's a patch request, alert the user visually
-          if (data.reply.includes("Confirm") || data.reply.includes("awaiting your confirmation")) {
-             subtitleText.innerText = "ACTION REQUIRED: " + data.reply;
-             // Don't restart mic loop immediately if user needs to confirm
-             shouldBeListening = true;
-          }
-          
           playJarvisAudio(data.reply, data.audio);
-        } else {
-          restartMicLoop();
         }
-      } catch (err) {
-        console.error("Fetch Error:", err);
-        updateUI('idle', '⚠️', 'ERROR', `Telemetry transmission drop.`);
-        restartMicLoop();
+      } catch (err) { console.error(err); }
+    }
+
+    function playJarvisAudio(text, base64Audio) {
+      isJarvisSpeaking = true;
+      subtitleText.innerText = "Jarvis: " + text;
+      
+      if (base64Audio) {
+        currentAudio = new Audio(`data:audio/mpeg;base64,${base64Audio}`);
+        currentAudio.onended = () => { isJarvisSpeaking = false; };
+        currentAudio.play();
+      } else {
+        const u = new SpeechSynthesisUtterance(text);
+        u.onend = () => { isJarvisSpeaking = false; };
+        synth.speak(u);
       }
     }
 
-    // ... (Keep your playJarvisAudio, executeLocalSpeechFallback, and other existing functions)
+    coreButton.onclick = () => {
+      shouldBeListening = !shouldBeListening;
+      if (shouldBeListening) recognition?.start();
+      else recognition?.stop();
+      subtitleText.innerText = shouldBeListening ? "Active..." : "Standby";
+    };
 
-    // IMPORTANT: Ensure the "Poke" heart-beat uses the correct object structure
+    // Heartbeat
     setInterval(async () => {
-      if (!shouldBeListening || isJarvisSpeaking || isListening) return;
+      if (!shouldBeListening || isJarvisSpeaking) return;
       try {
-        const response = await fetch('/api/chat', {
+        const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'poke', history: conversationHistory }) 
+          body: JSON.stringify({ type: 'poke', history: conversationHistory })
         });
-        
-        if (!response.ok) return;
-        const data = await response.json();
-        
-        if (data && (data.speak || data.reply)) {
-          const text = data.speak || data.reply;
-          conversationHistory.push({ role: 'assistant', content: text });
-          playJarvisAudio(text, data.audio);
-        }
-      } catch (err) { console.log("Poke loop silent."); }
+        const data = await res.json();
+        if (data.speak) playJarvisAudio(data.speak, data.audio);
+      } catch (e) {}
     }, 60000);
-
-    // ... (Keep remaining existing code)
-</script>
+  </script>
+</body>
+</html>

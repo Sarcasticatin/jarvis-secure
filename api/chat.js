@@ -10,7 +10,6 @@ export default async function handler(req, res) {
   try {
     // 🔊 1. PROACTIVE POKE LOGIC
     if (req.body && req.body.type === "poke") {
-      // 30% chance for interaction
       if (Math.random() > 0.3) return res.status(200).json({ speak: null });
 
       let permanentMemory = [];
@@ -98,12 +97,11 @@ export default async function handler(req, res) {
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
 
     const tools = [
-  { type: "function", function: { name: "web_search", description: "Search live web", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } } },
-  { type: "function", function: { name: "update_code", description: "Propose code modification", parameters: { type: "object", properties: { file_path: { type: "string" }, new_code: { type: "string" }, commit_message: { type: "string" } }, required: ["file_path", "new_code", "commit_message"] } } },
-  { type: "function", function: { name: "read_file", description: "Read content of a file from GitHub", parameters: { type: "object", properties: { file_path: { type: "string" } }, required: ["file_path"] } } },
-  { type: "function", function: { name: "delete_file", description: "Delete a file from GitHub", parameters: { type: "object", properties: { file_path: { type: "string" }, commit_message: { type: "string" } }, required: ["file_path", "commit_message"] } } }
-];
-
+      { type: "function", function: { name: "web_search", description: "Search live web", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } } },
+      { type: "function", function: { name: "update_code", description: "Propose code modification", parameters: { type: "object", properties: { file_path: { type: "string" }, new_code: { type: "string" }, commit_message: { type: "string" } }, required: ["file_path", "new_code", "commit_message"] } } },
+      { type: "function", function: { name: "read_file", description: "Read content of a file from GitHub", parameters: { type: "object", properties: { file_path: { type: "string" } }, required: ["file_path"] } } },
+      { type: "function", function: { name: "delete_file", description: "Delete a file from GitHub", parameters: { type: "object", properties: { file_path: { type: "string" }, commit_message: { type: "string" } }, required: ["file_path", "commit_message"] } } }
+    ];
 
     let openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
@@ -119,6 +117,16 @@ export default async function handler(req, res) {
       const toolCall = messageOut.tool_calls[0];
       const args = JSON.parse(toolCall.function.arguments);
 
+      // Helper function to re-call OpenAI with tool results
+      async function callOpenAI(toolResult) {
+        const secondResponse = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "gpt-4o-mini", messages: [systemMessage, ...cloudHistory, messageOut, { role: "tool", tool_call_id: toolCall.id, name: toolCall.function.name, content: toolResult }], temperature: 0.4 }),
+        });
+        return (await secondResponse.json()).choices?.[0]?.message?.content;
+      }
+
       if (toolCall.function.name === "web_search") {
         const tavilyResponse = await fetch("https://api.tavily.com/search", {
           method: "POST",
@@ -127,14 +135,29 @@ export default async function handler(req, res) {
         });
         const tavilyData = await tavilyResponse.json();
         const searchResults = tavilyData.results?.map(r => r.content).join("\n") || "No results.";
-        
-        const secondResponse = await fetch("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "gpt-4o-mini", messages: [systemMessage, ...cloudHistory, messageOut, { role: "tool", tool_call_id: toolCall.id, name: "web_search", content: searchResults }], temperature: 0.4 }),
+        finalReply = await callOpenAI(searchResults);
+      } 
+      else if (toolCall.function.name === "read_file") {
+        const fileRes = await fetch(`https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${args.file_path}`, {
+          headers: { "Authorization": `token ${process.env.GITHUB_HARDCODED_TOKEN}`, "User-Agent": "Jarvis-Stark-Core" }
         });
-        finalReply = (await secondResponse.json()).choices?.[0]?.message?.content;
-      } else if (toolCall.function.name === "update_code") {
+        const fileData = await fileRes.json();
+        const content = fileData.content ? Buffer.from(fileData.content, 'base64').toString('utf-8') : "File not found.";
+        finalReply = await callOpenAI(content);
+      }
+      else if (toolCall.function.name === "delete_file") {
+        const shaRes = await fetch(`https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${args.file_path}`, {
+          headers: { "Authorization": `token ${process.env.GITHUB_HARDCODED_TOKEN}`, "User-Agent": "Jarvis-Stark-Core" }
+        });
+        const shaData = await shaRes.json();
+        const delRes = await fetch(`https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${args.file_path}`, {
+          method: "DELETE",
+          headers: { "Authorization": `token ${process.env.GITHUB_HARDCODED_TOKEN}`, "Content-Type": "application/json", "User-Agent": "Jarvis-Stark-Core" },
+          body: JSON.stringify({ message: args.commit_message, sha: shaData.sha })
+        });
+        finalReply = delRes.ok ? `File '${args.file_path}' has been deleted, sir.` : "Failed to delete file.";
+      }
+      else if (toolCall.function.name === "update_code") {
         await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["SET", "jarvis_pending_code", JSON.stringify(args)]) });
         finalReply = `I have generated the patch for '${args.file_path}'. Awaiting your confirmation to commit, sir.`;
       }

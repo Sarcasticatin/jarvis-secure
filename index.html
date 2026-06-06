@@ -1,120 +1,65 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Jarvis Core Terminal</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { background-color: #050505; color: white; font-family: sans-serif; height: 100vh; overflow: hidden; }
-    
-    /* Breathing Orb Animations */
-    .orb-container { position: relative; display: flex; justify-content: center; align-items: center; }
-    .orb { width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle, #22d3ee, #0891b2); box-shadow: 0 0 40px rgba(6, 182, 212, 0.4); transition: all 0.5s ease; cursor: pointer; }
-    .listening { box-shadow: 0 0 60px #ef4444; background: radial-gradient(circle, #f87171, #991b1b); transform: scale(1.1); }
-    .speaking { box-shadow: 0 0 80px #22d3ee; animation: pulse-rhythmic 1.5s infinite; }
-    .thinking { box-shadow: 0 0 60px #eab308; background: radial-gradient(circle, #facc15, #a16207); animation: spin 2s linear infinite; }
-    
-    @keyframes pulse-rhythmic { 0%, 100% { transform: scale(1.1); } 50% { transform: scale(1.25); } }
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+<script>
+    // ... rest of your existing logic ...
 
-    /* Chat Bubbles */
-    .chat-area { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
-    .msg { padding: 12px 18px; border-radius: 18px; max-width: 80%; font-size: 15px; }
-    .user-msg { background: #1e293b; align-self: flex-end; color: #bae6fd; }
-    .jarvis-msg { background: #0f172a; align-self: flex-start; color: #f1f5f9; border-left: 3px solid #22d3ee; }
-    
-    .custom-scrollbar::-webkit-scrollbar { width: 4px; }
-    .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
-  </style>
-</head>
-<body class="flex flex-col">
+    async function playJarvisAudio(text, base64Audio) {
+        isJarvisSpeaking = true;
+        updateUI('speaking', 'JARVIS SPEAKING');
 
-  <div id="chatFeed" class="chat-area custom-scrollbar"></div>
+        if (base64Audio) {
+            console.log("Playing ElevenLabs Audio...");
+            const audioSrc = `data:audio/mpeg;base64,${base64Audio}`;
+            currentAudio = new Audio(audioSrc);
+            
+            // Critical fix: Ensure loop restarts even if audio fails or ends
+            currentAudio.onended = () => {
+                console.log("Audio finished.");
+                isJarvisSpeaking = false;
+                if (shouldBeListening) restartMicLoop();
+            };
+            
+            currentAudio.onerror = (e) => {
+                console.error("Audio playback failed, falling back to synthesis:", e);
+                executeLocalSpeechFallback(text);
+            };
 
-  <div class="h-48 flex flex-col items-center justify-center mb-6">
-    <div id="coreButton" class="orb"></div>
-    <p id="coreStatusText" class="mt-4 text-[10px] tracking-[0.2em] text-cyan-400 font-bold uppercase">TAP TO WAKE</p>
-  </div>
-
-  <script>
-    // --- EXISTING LOGIC RETAINED ---
-    let wakeLock = null;
-    let recognition, currentAudio, silenceTimer, isListening = false, shouldBeListening = false, isJarvisSpeaking = false;
-    const synth = window.speechSynthesis;
-    const coreButton = document.getElementById('coreButton');
-    const coreStatusText = document.getElementById('coreStatusText');
-    const chatFeed = document.getElementById('chatFeed');
-
-    // UI HELPER: To show bubbles
-    function appendBubble(role, text) {
-      const div = document.createElement('div');
-      div.className = `msg ${role === 'user' ? 'user-msg' : 'jarvis-msg'}`;
-      div.innerText = text;
-      chatFeed.appendChild(div);
-      chatFeed.scrollTop = chatFeed.scrollHeight;
+            await currentAudio.play().catch(e => {
+                console.warn("Autoplay block or error, falling back:", e);
+                executeLocalSpeechFallback(text);
+            });
+        } else {
+            console.log("No audio data, using browser speech.");
+            executeLocalSpeechFallback(text);
+        }
     }
 
-    async function acquireWakeLock() { if ('wakeLock' in navigator) { try { wakeLock = await navigator.wakeLock.request('screen'); } catch (err) {} } }
-
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      recognition = new SpeechRecognition();
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.onstart = () => { isListening = true; updateUI('listening', 'LISTENING...'); acquireWakeLock(); };
-      recognition.onresult = (event) => {
-        let transcript = Array.from(event.results).map(r => r[0].transcript).join('');
-        clearTimeout(silenceTimer);
-        silenceTimer = setTimeout(() => { if(isListening && transcript.length > 0) { stopMicPure(); processSpeech(transcript); } }, 1500);
-      };
-      recognition.onend = () => { isListening = false; if (shouldBeListening && !isJarvisSpeaking) restartMicLoop(); };
+    function executeLocalSpeechFallback(text) {
+        if (!synth) {
+            isJarvisSpeaking = false;
+            if (shouldBeListening) restartMicLoop();
+            return;
+        }
+        
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.onend = () => {
+            isJarvisSpeaking = false;
+            if (shouldBeListening) restartMicLoop();
+        };
+        utterance.onerror = () => {
+            isJarvisSpeaking = false;
+            if (shouldBeListening) restartMicLoop();
+        };
+        synth.speak(utterance);
     }
 
-    function stopMicPure() { isListening = false; try { recognition.stop(); } catch(e) {} }
-
-    coreButton.addEventListener('click', () => {
-      acquireWakeLock();
-      if (isJarvisSpeaking) { if (synth) synth.cancel(); if (currentAudio) { currentAudio.pause(); } isJarvisSpeaking = false; shouldBeListening = true; restartMicLoop(); return; }
-      shouldBeListening = true; restartMicLoop();
-    });
-
-    async function processSpeech(text) {
-      appendBubble('user', text);
-      updateUI('thinking', 'THINKING...');
-      try {
-        const response = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ history: [{ role: 'user', content: text }] }) });
-        const data = await response.json();
-        if (data.reply) {
-          appendBubble('jarvis', data.reply);
-          playJarvisAudio(data.reply, data.audio);
-        } else { restartMicLoop(); }
-      } catch (err) { updateUI('idle', 'ERROR'); restartMicLoop(); }
+    function restartMicLoop() {
+        if (isJarvisSpeaking) return; // Prevent mic starting while talking
+        setTimeout(() => {
+            if (!isListening && shouldBeListening) {
+                try { 
+                    recognition.start(); 
+                    console.log("Mic restarted automatically.");
+                } catch(e) { console.log("Mic start error:", e); }
+            }
+        }, 500);
     }
-
-    function playJarvisAudio(text, base64Audio) {
-      isJarvisSpeaking = true;
-      updateUI('speaking', 'JARVIS SPEAKING');
-      if (base64Audio) {
-        currentAudio = new Audio(`data:audio/mpeg;base64,${base64Audio}`);
-        currentAudio.onended = () => { isJarvisSpeaking = false; if (shouldBeListening) restartMicLoop(); };
-        currentAudio.play();
-      } else {
-        const u = new SpeechSynthesisUtterance(text);
-        u.onend = () => { isJarvisSpeaking = false; if (shouldBeListening) restartMicLoop(); };
-        synth.speak(u);
-      }
-    }
-
-    function restartMicLoop() { setTimeout(() => { if (!isListening && shouldBeListening) { try { recognition.start(); } catch(e) {} } }, 400); }
-
-    function updateUI(statusClass, statusText) {
-      coreButton.className = `orb ${statusClass}`;
-      coreStatusText.innerText = statusText;
-    }
-
-    // --- HEARTBEAT & SYSTEM LOOP ---
-    setInterval(() => { if (shouldBeListening && !isListening && !isJarvisSpeaking) restartMicLoop(); }, 3000);
-  </script>
-</body>
-</html>
+</script>

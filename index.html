@@ -6,24 +6,10 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { background-color: #050505; color: white; overflow: hidden; font-family: sans-serif; }
-        
-        /* The Orb - The "Alive" Element */
-        .orb { 
-            width: 150px; height: 150px; border-radius: 50%; 
-            background: radial-gradient(circle, #22d3ee, #0891b2); 
-            box-shadow: 0 0 50px rgba(6, 182, 212, 0.3);
-            transition: all 0.4s ease;
-        }
-        /* Active States */
+        .orb { width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle, #22d3ee, #0891b2); box-shadow: 0 0 50px rgba(6, 182, 212, 0.3); transition: all 0.4s ease; }
         .listening { transform: scale(1.2); box-shadow: 0 0 80px #ef4444; background: radial-gradient(circle, #f87171, #991b1b); }
         .speaking { transform: scale(1.1); animation: pulse-rhythmic 1.5s infinite; box-shadow: 0 0 100px #22d3ee; }
-        
-        @keyframes pulse-rhythmic {
-            0%, 100% { transform: scale(1.1); opacity: 1; }
-            50% { transform: scale(1.25); opacity: 0.8; }
-        }
-
-        /* Chat Bubbles */
+        @keyframes pulse-rhythmic { 0%, 100% { transform: scale(1.1); } 50% { transform: scale(1.25); } }
         .chat-area { height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; padding: 20px; }
         .msg { padding: 12px 20px; border-radius: 18px; max-width: 80%; }
         .user-msg { align-self: flex-end; background: #1e293b; }
@@ -32,10 +18,8 @@
 </head>
 <body class="h-screen flex flex-col justify-between">
 
-    <!-- Chat Feed -->
-    <div id="chatFeed" class="chat-area custom-scrollbar"></div>
+    <div id="chatFeed" class="chat-area"></div>
 
-    <!-- Central Interaction Orb -->
     <div class="flex flex-col items-center justify-center mb-16">
         <div id="orb" class="orb"></div>
         <p id="statusLabel" class="mt-6 text-cyan-400 font-bold tracking-widest uppercase text-sm">TAP TO START</p>
@@ -43,7 +27,7 @@
 
     <script>
         const chatFeed = document.getElementById('chatFeed'), orb = document.getElementById('orb'), statusLabel = document.getElementById('statusLabel');
-        let history = [], isSpeaking = false, silenceTimer = null;
+        let history = [], silenceTimer = null;
         
         const rec = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
         rec.continuous = true;
@@ -53,14 +37,22 @@
             orb.className = 'orb';
             if (state === 'listening') { orb.classList.add('listening'); statusLabel.innerText = "LISTENING..."; }
             else if (state === 'speaking') { orb.classList.add('speaking'); statusLabel.innerText = "JARVIS IS SPEAKING"; }
-            else { statusLabel.innerText = "TAP TO START"; }
+            else { statusLabel.innerText = "READY"; }
+        }
+
+        // Automatic Listening Function
+        function startListening() {
+            try {
+                rec.start();
+                setOrbState('listening');
+            } catch(e) {
+                console.log("Mic busy, will retry.");
+            }
         }
 
         rec.onresult = (e) => {
             clearTimeout(silenceTimer);
             let transcript = Array.from(e.results).map(r => r[0].transcript).join('');
-            
-            // Auto-submit after 1.5s of silence
             silenceTimer = setTimeout(async () => {
                 if(transcript.trim().length > 0) {
                     rec.stop();
@@ -80,24 +72,21 @@
                 const jDiv = document.createElement('div'); jDiv.className = 'msg jarvis-msg'; jDiv.innerText = data.reply; chatFeed.appendChild(jDiv);
                 history.push({role: 'assistant', content: data.reply});
                 
-                // Play Audio and trigger Speaking Animation
                 setOrbState('speaking');
+                
                 if(data.audio) {
                     const audio = new Audio('data:audio/mpeg;base64,' + data.audio);
-                    audio.onended = () => { setOrbState('idle'); rec.start(); };
+                    audio.onended = () => { setOrbState('idle'); startListening(); };
                     audio.play();
                 } else {
                     const u = new SpeechSynthesisUtterance(data.reply);
-                    u.onend = () => { setOrbState('idle'); rec.start(); };
+                    u.onend = () => { setOrbState('idle'); startListening(); };
                     window.speechSynthesis.speak(u);
                 }
             }
         }
 
-        orb.onclick = () => { 
-            rec.start(); 
-            setOrbState('listening'); 
-        };
+        orb.onclick = () => { startListening(); };
     </script>
 </body>
 </html>

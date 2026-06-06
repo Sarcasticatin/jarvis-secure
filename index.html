@@ -8,10 +8,6 @@
   <style>
     body { background-color: #01080e; font-family: monospace; }
     .arc-reactor { transition: all 0.5s; }
-    @keyframes pulse-glow { 0%, 100% { box-shadow: 0 0 50px rgba(34,211,238,0.15); } 50% { box-shadow: 0 0 90px rgba(34,211,238,0.5); } }
-    .status-listening { animation: pulse-glow 1.5s infinite; border-color: #ef4444 !important; }
-    .status-thinking { animation: pulse-glow 1s infinite; border-color: #f59e0b !important; }
-    .status-speaking { animation: pulse-glow 1.2s infinite; border-color: #22d3ee !important; }
   </style>
 </head>
 <body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none px-4">
@@ -31,31 +27,37 @@
   </div>
 
   <script>
-    // Variables
-    let wakeLock = null, isListening = false, shouldBeListening = false, isJarvisSpeaking = false;
-    let currentAudio = null, conversationHistory = [];
+    let isListening = false, isJarvisSpeaking = false, silenceTimer = null;
+    let conversationHistory = [];
     const synth = window.speechSynthesis;
     const coreButton = document.getElementById('coreButton');
     const subtitleText = document.getElementById('subtitleText');
 
-    // Recognition
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const recognition = SpeechRecognition ? new SpeechRecognition() : null;
 
     if (recognition) {
-      recognition.continuous = false;
+      recognition.continuous = true; // Set to true to keep listening
       recognition.interimResults = true;
+      
       recognition.onresult = (e) => {
         let transcript = Array.from(e.results).map(r => r[0].transcript).join('');
         subtitleText.innerText = "Hearing: " + transcript;
-      };
-      recognition.onend = () => {
-        if(shouldBeListening && !isJarvisSpeaking) recognition.start();
+        
+        // Timer for auto-submission
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => {
+           if(isListening) {
+             recognition.stop();
+             isListening = false;
+             processSpeech(transcript);
+           }
+        }, 1500); // 1.5 seconds of silence triggers the API
       };
     }
 
-    // Core Logic
     async function processSpeech(text) {
+      subtitleText.innerText = "Processing...";
       conversationHistory.push({ role: 'user', content: text });
       try {
         const response = await fetch('/api/chat', {
@@ -67,8 +69,10 @@
         if (data.reply) {
           conversationHistory.push({ role: 'assistant', content: data.reply });
           playJarvisAudio(data.reply, data.audio);
+        } else {
+            subtitleText.innerText = "No response, boss.";
         }
-      } catch (err) { console.error(err); }
+      } catch (err) { subtitleText.innerText = "Error, check logs."; }
     }
 
     function playJarvisAudio(text, base64Audio) {
@@ -76,9 +80,9 @@
       subtitleText.innerText = "Jarvis: " + text;
       
       if (base64Audio) {
-        currentAudio = new Audio(`data:audio/mpeg;base64,${base64Audio}`);
-        currentAudio.onended = () => { isJarvisSpeaking = false; };
-        currentAudio.play();
+        const audio = new Audio(`data:audio/mpeg;base64,${base64Audio}`);
+        audio.onended = () => { isJarvisSpeaking = false; };
+        audio.play();
       } else {
         const u = new SpeechSynthesisUtterance(text);
         u.onend = () => { isJarvisSpeaking = false; };
@@ -87,25 +91,16 @@
     }
 
     coreButton.onclick = () => {
-      shouldBeListening = !shouldBeListening;
-      if (shouldBeListening) recognition?.start();
-      else recognition?.stop();
-      subtitleText.innerText = shouldBeListening ? "Active..." : "Standby";
+      if(!isListening) {
+        recognition.start();
+        isListening = true;
+        subtitleText.innerText = "Listening...";
+      } else {
+        recognition.stop();
+        isListening = false;
+        subtitleText.innerText = "Standby";
+      }
     };
-
-    // Heartbeat
-    setInterval(async () => {
-      if (!shouldBeListening || isJarvisSpeaking) return;
-      try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'poke', history: conversationHistory })
-        });
-        const data = await res.json();
-        if (data.speak) playJarvisAudio(data.speak, data.audio);
-      } catch (e) {}
-    }, 60000);
   </script>
 </body>
 </html>

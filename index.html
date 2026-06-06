@@ -254,11 +254,21 @@
     }
 
     // 🔄 AUTOMATIC POKE HEARTBEAT (Refined)
+    
+        // ... tumhara baki code ...
+
+    // Hidden Hardware Self-Heal Guard
+    setInterval(() => {
+      if (shouldBeListening && !isListening && !synth.speaking) {
+        restartMicLoop();
+      }
+    }, 3000);
+
+    // YAHAN PASTE KARO APNA HEARTBEAT CODE:
     setInterval(async () => {
-      // Sirf tab trigger hoga agar app active hai aur Jarvis abhi baat nahi kar raha
       if (!shouldBeListening || synth.speaking || isListening) return;
       
-      console.log("DEBUG: Sending proactive poke..."); 
+      console.log("DEBUG: Proactive check..."); 
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
@@ -273,23 +283,16 @@
           console.log("Jarvis initiated:", data.speak);
           conversationHistory.push({ role: 'assistant', content: data.speak });
           if (conversationHistory.length > 15) conversationHistory.shift();
-          speak(data.speak);
+          speak(data.speak); 
         }
       } catch (err) {
-        console.error("DEBUG: Poke failed");
+        console.error("DEBUG: Poke heartbeat error");
       }
-    }, 60000); // 60 seconds
-
-    // Hidden Hardware Self-Heal Guard
-    setInterval(() => {
-      if (shouldBeListening && !isListening && !synth.speaking) {
-        restartMicLoop();
-      }
-    }, 3000);
+    }, 900000); // 15 minutes
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && shouldBeListening) restartMicLoop();
     });
-  </script>
-</body>
+  </script> </body>
 </html>
+

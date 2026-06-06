@@ -10,9 +10,7 @@ export default async function handler(req, res) {
   try {
     // 🔊 1. PROACTIVE POKE LOGIC
     if (req.body && req.body.type === "poke") {
-      if (Math.random() > 0.99) { 
-        return res.status(200).json({ speak: null }); 
-      }
+      if (Math.random() > 0.99) return res.status(200).json({ speak: null });
 
       let permanentMemory = [];
       try {
@@ -23,7 +21,7 @@ export default async function handler(req, res) {
         });
         const data = await redisRes.json();
         if (data.result) permanentMemory = JSON.parse(data.result);
-      } catch (e) {}
+      } catch (e) { console.error("Poke Redis Error:", e); }
 
       const pokeRes = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
@@ -31,57 +29,26 @@ export default async function handler(req, res) {
         body: JSON.stringify({ 
           model: "gpt-4o-mini", 
           messages: [
-            { role: "system", content: "You are JARVIS. Use history to check on Atin. Be authentic, warm, short, no markdown." },
+            { role: "system", content: "You are JARVIS. Check on Atin. Warm, short, no markdown." },
             ...permanentMemory.slice(-10)
           ],
           temperature: 0.85
         }),
       });
       const pokeData = await pokeRes.json();
-      const speakText = pokeData.choices?.[0]?.message?.content || null;
-
-      // 🎙️ ELEVENLABS INTEGRATION FOR POKE
-      if (speakText && process.env.ELEVENLABS_API_KEY) {
-        try {
-          const voiceId = process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
-          const elevenRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-            method: "POST",
-            headers: {
-              "xi-api-key": process.env.ELEVENLABS_API_KEY,
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              text: speakText,
-              model_id: "eleven_turbo_v2",
-              voice_settings: { stability: 0.5, similarity_boost: 0.75 }
-            })
-          });
-
-          if (elevenRes.ok) {
-            const audioBuffer = await elevenRes.arrayBuffer();
-            const base64Audio = Buffer.from(audioBuffer).toString("base64");
-            return res.status(200).json({ speak: speakText, audio: base64Audio });
-          }
-        } catch (elErr) {
-          console.error("ElevenLabs connection error:", elErr);
-        }
-      }
-
-      return res.status(200).json({ speak: speakText });
+      return res.status(200).json({ speak: pokeData.choices?.[0]?.message?.content || null });
     }
 
     // 💬 2. STANDARD CHAT FLOW
     const { history: frontendHistory } = req.body; 
-    if (!frontendHistory || !Array.isArray(frontendHistory) || frontendHistory.length === 0) {
-      return res.status(400).json({ error: "Invalid payload." });
-    }
+    if (!frontendHistory || !Array.isArray(frontendHistory)) return res.status(400).json({ error: "Invalid payload." });
 
     const latestUserMessage = frontendHistory[frontendHistory.length - 1];
-    const userText = latestUserMessage.content.toLowerCase().trim();
+    const userText = latestUserMessage?.content?.toLowerCase().trim() || "";
 
     const systemMessage = {
       role: "system",
-      content: `You are JARVIS, Atin's advanced AI companion. Speak in a crisp, witty, British English tone. Always address him as 'sir' or 'boss'. Use long-term history to remember everything. Respond within 1-2 short sentences. No markdown.`
+      content: `You are JARVIS, Atin's advanced AI. Crisp, witty, British, confident. Use long-term history. Respond within 2 sentences. No markdown.`
     };
 
     let cloudHistory = [];
@@ -93,27 +60,21 @@ export default async function handler(req, res) {
         headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
         body: JSON.stringify(["GET", "jarvis_permanent_memory"])
       });
-      if (redisGetRes.ok) {
-        const redisGetData = await redisGetRes.json();
-        if (redisGetData && redisGetData.result) cloudHistory = JSON.parse(redisGetData.result);
-      }
+      const redisGetData = await redisGetRes.json();
+      if (redisGetData.result) cloudHistory = JSON.parse(redisGetData.result);
 
       const redisPendingRes = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
         method: 'POST',
         headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
         body: JSON.stringify(["GET", "jarvis_pending_code"])
       });
-      if (redisPendingRes.ok) {
-        const redisPendingData = await redisPendingRes.json();
-        if (redisPendingData && redisPendingData.result) pendingUpdate = JSON.parse(redisPendingData.result);
-      }
-    } catch (dbErr) {
-      console.error("Database isolation trigger:", dbErr);
-    }
+      const redisPendingData = await redisPendingRes.json();
+      if (redisPendingData.result) pendingUpdate = JSON.parse(redisPendingData.result);
+    } catch (dbErr) { console.error("DB Error:", dbErr); }
 
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
 
-    // Pending Update Flow (Yes/No Confirmation)
+    // Pending Update Flow
     if (pendingUpdate && (userText.includes("yes") || userText.includes("confirm") || userText.includes("do it"))) {
       try {
         const { file_path, new_code, commit_message } = pendingUpdate;
@@ -121,28 +82,21 @@ export default async function handler(req, res) {
           headers: { "Authorization": `token ${process.env.GITHUB_HARDCODED_TOKEN}`, "User-Agent": "Jarvis-Stark-Core" }
         });
         const shaData = await shaResponse.json();
-        const currentSha = shaData.sha;
         
         await fetch(`https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${file_path}`, {
           method: "PUT",
           headers: { "Authorization": `token ${process.env.GITHUB_HARDCODED_TOKEN}`, "Content-Type": "application/json", "User-Agent": "Jarvis-Stark-Core" },
-          body: JSON.stringify({ message: commit_message, content: Buffer.from(new_code).toString("base64"), sha: currentSha })
+          body: JSON.stringify({ message: commit_message, content: Buffer.from(new_code).toString("base64"), sha: shaData.sha })
         });
 
         await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["DEL", "jarvis_pending_code"]) });
-
         return res.status(200).json({ reply: "Mainframe successfully patched, sir." });
       } catch (gitErr) {
         return res.status(200).json({ reply: "Apologies boss, terminal fault in repository deployment." });
       }
     } 
-    
-    if (pendingUpdate && (userText.includes("no") || userText.includes("cancel") || userText.includes("stop"))) {
-      await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["DEL", "jarvis_pending_code"]) });
-      return res.status(200).json({ reply: "Modification sequence aborted, boss." });
-    }
 
-    // OpenAI Chat
+    // OpenAI Chat with Tools
     cloudHistory.push(latestUserMessage);
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
 
@@ -193,28 +147,11 @@ export default async function handler(req, res) {
       await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory.slice(-20))]) });
     }
 
-    // 🎙️ ELEVENLABS INTEGRATION
-    if (finalReply && process.env.ELEVENLABS_API_KEY) {
-      try {
-        const voiceId = process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
-        const elevenRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-          method: "POST",
-          headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({ text: finalReply, model_id: "eleven_turbo_v2", voice_settings: { stability: 0.5, similarity_boost: 0.75 } })
-        });
-        if (elevenRes.ok) {
-          const audioBuffer = await elevenRes.arrayBuffer();
-          const base64Audio = Buffer.from(audioBuffer).toString("base64");
-          return res.status(200).json({ reply: finalReply, audio: base64Audio });
-        }
-      } catch (e) {
-        console.error("Standard Chat ElevenLabs error:", e);
-      }
-    }
-
+    // Only returning reply, no audio
     return res.status(200).json({ reply: finalReply });
 
   } catch (error) {
+    console.error("CRITICAL BACKEND ERROR:", error);
     return res.status(200).json({ reply: "System error in Stark cognitive core, boss." });
   }
 }

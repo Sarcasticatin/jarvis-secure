@@ -10,45 +10,39 @@ export default async function handler(req, res) {
   try {
     // 🔊 1. PROACTIVE POKE LOGIC
     if (req.body && req.body.type === "poke") {
-      // 30% chance of speaking (Probability check)
-      // chat.js mein "poke" logic wala part ye replace kar do:
+      // 30% chance for interaction
+      if (Math.random() > 0.3) return res.status(200).json({ speak: null });
 
-if (req.body && req.body.type === "poke") {
-  // 30% chance for interaction every 15 minutes (Probability check)
-  if (Math.random() > 0.3) return res.status(200).json({ speak: null });
+      let permanentMemory = [];
+      try {
+        const redisRes = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
+          body: JSON.stringify(["GET", "jarvis_permanent_memory"])
+        });
+        const data = await redisRes.json();
+        if (data.result) permanentMemory = JSON.parse(data.result);
+      } catch (e) { console.error("Poke Redis Error:", e); }
 
-  let permanentMemory = [];
-  try {
-    const redisRes = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
-      body: JSON.stringify(["GET", "jarvis_permanent_memory"])
-    });
-    const data = await redisRes.json();
-    if (data.result) permanentMemory = JSON.parse(data.result);
-  } catch (e) {}
-
-  // Yeh PROMPT change hai - yahi Jarvis ko "Natural" banayega
-  const pokeRes = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ 
-      model: "gpt-4o-mini", 
-      messages: [
-        { role: "system", content: `You are JARVIS. You have a complex, evolving personality.
-          INSTRUCTION: Pick a DIFFERENT emotion each time (sarcastic, warm, serious, excited, or philosophical).
-          INSTRUCTION: Pick a DIFFERENT topic each time (Atin boss's projects, his health, random cool tech facts, or a philosophical thought).
-          INSTRUCTION: Reference something from the memory provided to prove you were listening. 
-          STRICTLY: No markdown, be very short (1 sentence), British tone.` },
-        ...permanentMemory.slice(-10)
-      ],
-      temperature: 0.9 // Higher temperature for "randomness"
-    }),
-  });
-  const pokeData = await pokeRes.json();
-  return res.status(200).json({ speak: pokeData.choices?.[0]?.message?.content || null });
-}
-
+      const pokeRes = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          model: "gpt-4o-mini", 
+          messages: [
+            { role: "system", content: `You are JARVIS. You have a complex, evolving personality.
+              INSTRUCTION: Pick a DIFFERENT emotion each time (sarcastic, warm, serious, excited, or philosophical).
+              INSTRUCTION: Pick a DIFFERENT topic each time (Atin boss's projects, his health, random cool tech facts, or a philosophical thought).
+              INSTRUCTION: Reference something from the memory provided to prove you were listening. 
+              STRICTLY: No markdown, be very short (1 sentence), British tone.` },
+            ...permanentMemory.slice(-10)
+          ],
+          temperature: 0.9
+        }),
+      });
+      const pokeData = await pokeRes.json();
+      return res.status(200).json({ speak: pokeData.choices?.[0]?.message?.content || null });
+    }
 
     // 💬 2. STANDARD CHAT FLOW
     const { history: frontendHistory } = req.body; 
@@ -65,19 +59,16 @@ if (req.body && req.body.type === "poke") {
     let cloudHistory = [];
     let pendingUpdate = null;
 
-    // PERFORMANCE OPTIMIZATION: Parallel Fetching
     try {
       const [redisGetRes, redisPendingRes] = await Promise.all([
         fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["GET", "jarvis_permanent_memory"]) }),
         fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["GET", "jarvis_pending_code"]) })
       ]);
-      
       const redisGetData = await redisGetRes.json();
       const redisPendingData = await redisPendingRes.json();
-      
       if (redisGetData.result) cloudHistory = JSON.parse(redisGetData.result);
       if (redisPendingData.result) pendingUpdate = JSON.parse(redisPendingData.result);
-    } catch (dbErr) { console.error("DB Parallel Fetch Error:", dbErr); }
+    } catch (dbErr) { console.error("DB Error:", dbErr); }
 
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
 
@@ -103,7 +94,6 @@ if (req.body && req.body.type === "poke") {
       }
     } 
 
-    // OpenAI Chat with Tools
     cloudHistory.push(latestUserMessage);
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
 
@@ -151,9 +141,7 @@ if (req.body && req.body.type === "poke") {
 
     if (finalReply) {
       cloudHistory.push({ role: "assistant", content: finalReply });
-      // Only keep last 20
-      const truncatedHistory = cloudHistory.slice(-20);
-      await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(truncatedHistory)]) });
+      await fetch(process.env.UPSTASH_REDIS_REST_URL, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` }, body: JSON.stringify(["SET", "jarvis_permanent_memory", JSON.stringify(cloudHistory.slice(-20))]) });
     }
 
     return res.status(200).json({ reply: finalReply });

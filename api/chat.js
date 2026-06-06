@@ -98,9 +98,12 @@ export default async function handler(req, res) {
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
 
     const tools = [
-      { type: "function", function: { name: "web_search", description: "Search live web", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } } },
-      { type: "function", function: { name: "update_code", description: "Propose code modification", parameters: { type: "object", properties: { file_path: { type: "string" }, new_code: { type: "string" }, commit_message: { type: "string" } }, required: ["file_path", "new_code", "commit_message"] } } }
-    ];
+  { type: "function", function: { name: "web_search", description: "Search live web", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } } },
+  { type: "function", function: { name: "update_code", description: "Propose code modification", parameters: { type: "object", properties: { file_path: { type: "string" }, new_code: { type: "string" }, commit_message: { type: "string" } }, required: ["file_path", "new_code", "commit_message"] } } },
+  { type: "function", function: { name: "read_file", description: "Read content of a file from GitHub", parameters: { type: "object", properties: { file_path: { type: "string" } }, required: ["file_path"] } } },
+  { type: "function", function: { name: "delete_file", description: "Delete a file from GitHub", parameters: { type: "object", properties: { file_path: { type: "string" }, commit_message: { type: "string" } }, required: ["file_path", "commit_message"] } } }
+];
+
 
     let openAiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",

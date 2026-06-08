@@ -3,166 +3,158 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>JARVIS</title>
+  <title>JARVIS LIVE</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body { background-color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: #000; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto; color: white; height: 100vh; overflow: hidden; }
     
-    /* Breathing Animation - The core effect you wanted */
-    @keyframes breathe {
-      0%, 100% { transform: scale(1); opacity: 0.8; }
-      50% { transform: scale(1.15); opacity: 1; }
-    }
-    
+    /* ChatGPT Voice Orb Styles */
+    .orb-container { display: flex; justify-content: center; align-items: center; height: 35vh; }
     .orb { 
-      width: 120px; height: 120px; 
-      border-radius: 50%;
-      transition: all 0.5s ease;
-      background: radial-gradient(circle, #e5e7eb 0%, #d1d5db 100%);
-      display: flex; align-items: center; justify-content: center;
+      width: 150px; height: 150px; border-radius: 50%; 
+      background: radial-gradient(circle at 30% 30%, #22d3ee, #0891b2); 
+      transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: 0 0 40px rgba(6, 182, 212, 0.4);
     }
     
-    /* States */
-    .active-listening { animation: breathe 1.5s infinite ease-in-out; background: radial-gradient(circle, #fecaca 0%, #ef4444 100%) !important; }
-    .active-speaking { animation: breathe 1.5s infinite ease-in-out; background: radial-gradient(circle, #bfdbfe 0%, #3b82f6 100%) !important; }
-    .active-thinking { border: 2px dashed #f59e0b; animation: breathe 1s infinite; background: #fffbeb !important; }
+    /* States (mapped to your existing status classes) */
+    .status-listening { box-shadow: 0 0 80px #ef4444; background: radial-gradient(circle, #f87171, #991b1b); transform: scale(1.15); }
+    .status-speaking { animation: pulse-rhythmic 1.5s infinite ease-in-out; box-shadow: 0 0 100px #22d3ee; }
+    .status-thinking { animation: spin-dashed 2s linear infinite; border: 4px dashed #f59e0b; background: transparent; }
+    
+    @keyframes pulse-rhythmic { 0%, 100% { transform: scale(1.1); } 50% { transform: scale(1.35); } }
+    @keyframes spin-dashed { to { transform: rotate(360deg); } }
+
+    /* Chat Feed */
+    .chat-feed { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+    .msg { padding: 12px 18px; border-radius: 20px; max-width: 85%; font-size: 15px; }
+    .user-msg { align-self: flex-end; background: #1e293b; color: #bae6fd; }
+    .jarvis-msg { align-self: flex-start; background: #111; color: #f1f5f9; border: 1px solid #1e293b; }
   </style>
 </head>
-<body class="flex flex-col h-screen overflow-hidden">
+<body class="flex flex-col">
 
-  <div id="chatHistory" class="flex-1 overflow-y-auto px-6 py-10 space-y-6 flex flex-col"></div>
+  <div id="chatFeed" class="chat-feed custom-scrollbar"></div>
 
-  <div class="h-48 flex items-center justify-center bg-white border-t border-gray-50">
-    <div id="coreButton" class="orb shadow-xl cursor-pointer">
-      <span id="statusText" class="text-[10px] font-bold text-gray-500 uppercase tracking-widest">TAP</span>
-    </div>
+  <div class="orb-container">
+    <div id="coreButton" class="orb"></div>
+  </div>
+  
+  <div class="text-center mb-10">
+    <p id="coreStatusText" class="text-[10px] tracking-[0.3em] text-cyan-500 font-bold uppercase mb-1">SYSTEM STANDBY</p>
+    <p id="subtitleText" class="text-xs text-zinc-600">STARK SHIELD: IDLE</p>
   </div>
 
   <script>
-    // --- CORE LOGIC ---
+    // --- EXISTING LOGIC VARIABLES ---
     let wakeLock = null;
-    const chatHistory = document.getElementById('chatHistory');
     const coreButton = document.getElementById('coreButton');
-    const statusText = document.getElementById('statusText');
+    const coreStatusText = document.getElementById('coreStatusText');
+    const subtitleText = document.getElementById('subtitleText');
+    const chatFeed = document.getElementById('chatFeed');
     
-    let recognition, isListening = false, shouldBeListening = false;
+    let recognition, silenceTimer, isListening = false, shouldBeListening = false;
     const synth = window.speechSynthesis;
     let conversationHistory = [];
 
-    // --- AUDIO CONTEXT FOR FEEDBACK ---
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    function playBeep(type) {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.frequency.value = type === 'start' ? 440 : 330;
-      gain.gain.value = 0.1;
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.1);
+    // --- UI HELPERS ---
+    function appendBubble(role, text) {
+      const div = document.createElement('div');
+      div.className = `msg ${role === 'user' ? 'user-msg' : 'jarvis-msg'}`;
+      div.innerText = text;
+      chatFeed.appendChild(div);
+      chatFeed.scrollTop = chatFeed.scrollHeight;
     }
 
+    function updateUI(statusClass, statusText, subtitle) {
+      coreButton.className = `orb ${statusClass ? 'status-' + statusClass : ''}`;
+      coreStatusText.innerText = statusText;
+      subtitleText.innerText = subtitle;
+    }
+
+    // --- YOUR EXISTING LOGIC ---
     async function acquireWakeLock() {
       if ('wakeLock' in navigator) {
-        try { wakeLock = await navigator.wakeLock.request('screen'); } catch (err) {}
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+        } catch (err) {}
       }
     }
 
-    // --- SPEECH RECOGNITION ---
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = true;
 
-      recognition.onstart = () => { 
-        isListening = true; 
-        updateUIState('listening'); 
-        playBeep('start'); 
-        acquireWakeLock(); 
-      };
+      recognition.onstart = () => { isListening = true; updateUI('listening', 'LISTENING', 'Listening, sir...'); acquireWakeLock(); };
       
       recognition.onresult = (event) => {
-        let final = '';
-        for (let i = event.resultIndex; i < event.results.length; ++i) { 
-          if (event.results[i].isFinal) final += event.results[i][0].transcript; 
-        }
-        if (final) { updateChatUI('user', final); processSpeech(final); }
+        let transcript = Array.from(event.results).map(r => r[0].transcript).join('');
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => { if(isListening && transcript.length > 0) { stopMicPure(); processSpeech(transcript); } }, 1100);
       };
-      
-      recognition.onend = () => { 
-        isListening = false; 
-        if (shouldBeListening && !synth.speaking) restartMicLoop(); 
-      };
+
+      recognition.onend = () => { isListening = false; if (shouldBeListening && !synth.speaking) restartMicLoop(); };
     }
 
-    function restartMicLoop() {
-      setTimeout(() => { if (!isListening && shouldBeListening) try { recognition.start(); } catch(e) {} }, 500);
-    }
-
-    // --- UI HELPERS ---
-    function updateChatUI(role, text) {
-      const div = document.createElement('div');
-      div.className = role === 'user' ? 'self-end bg-gray-100 text-gray-700 px-4 py-2 rounded-2xl max-w-[85%] text-sm' : 'self-start text-gray-800 max-w-[85%] text-sm';
-      div.innerText = text;
-      chatHistory.appendChild(div);
-      chatHistory.scrollTop = chatHistory.scrollHeight;
-    }
-
-    function updateUIState(state) {
-      coreButton.className = 'orb shadow-xl cursor-pointer'; // Reset classes
-      if (state === 'listening') coreButton.classList.add('active-listening');
-      if (state === 'speaking') coreButton.classList.add('active-speaking');
-      if (state === 'thinking') coreButton.classList.add('active-thinking');
-      statusText.innerText = state === 'idle' ? 'TAP' : state.toUpperCase();
-    }
-
-    async function processSpeech(text) {
-      updateUIState('thinking');
-      conversationHistory.push({ role: 'user', content: text });
-      try {
-        const response = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ history: conversationHistory })
-        });
-        const data = await response.json();
-        if (data.reply) {
-          updateChatUI('assistant', data.reply);
-          conversationHistory.push({ role: 'assistant', content: data.reply });
-          speak(data.reply);
-        }
-      } catch (err) { updateUIState('idle'); }
-    }
-
-    function speak(text) {
-      updateUIState('speaking');
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.onend = () => { 
-        updateUIState('idle'); 
-        if(shouldBeListening) restartMicLoop(); 
-      };
-      synth.speak(utterance);
-    }
+    function stopMicPure() { isListening = false; try { recognition.stop(); } catch(e) {} }
 
     coreButton.addEventListener('click', () => {
       acquireWakeLock();
-      if(synth.speaking) { synth.cancel(); shouldBeListening = true; restartMicLoop(); return; }
-      if(isListening) { shouldBeListening = false; recognition.stop(); updateUIState('idle'); }
-      else { shouldBeListening = true; restartMicLoop(); }
+      if (synth && synth.speaking) { synth.cancel(); shouldBeListening = true; restartMicLoop(); return; }
+      if (isListening) { shouldBeListening = false; stopMicPure(); updateUI('', 'TAP TO WAKE', 'SYSTEM STANDBY'); return; }
+      shouldBeListening = true; 
+      restartMicLoop();
     });
 
-    // POKE HEARTBEAT
+    async function processSpeech(text) {
+      appendBubble('user', text);
+      updateUI('thinking', 'THINKING', 'Processing...');
+      conversationHistory.push({ role: 'user', content: text });
+      
+      try {
+        const res = await fetch('/api/chat', { 
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, 
+            body: JSON.stringify({ history: conversationHistory }) 
+        });
+        const data = await res.json();
+        if (data.reply) {
+          appendBubble('jarvis', data.reply);
+          conversationHistory.push({ role: 'assistant', content: data.reply });
+          speak(data.reply);
+        } else { restartMicLoop(); }
+      } catch (err) { updateUI('', 'ERROR', 'Sync failed'); restartMicLoop(); }
+    }
+
+    function speak(text) {
+      updateUI('speaking', 'JARVIS', text);
+      const u = new SpeechSynthesisUtterance(text);
+      u.onend = () => { if (shouldBeListening) restartMicLoop(); };
+      synth.speak(u);
+    }
+
+    function restartMicLoop() { 
+        setTimeout(() => { if (!isListening && shouldBeListening && !synth.speaking) { try { recognition.start(); } catch(e) {} } }, 400); 
+    }
+
+    // --- HEARTBEAT / POKE LOGIC ---
     setInterval(async () => {
       if (!shouldBeListening || synth.speaking || isListening) return;
       try {
-        const response = await fetch('/api/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ type: 'poke', history: conversationHistory }) });
-        const data = await response.json();
-        if (data.speak) { updateChatUI('assistant', data.speak); speak(data.speak); }
-      } catch (err) {}
+        const res = await fetch('/api/chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'poke', history: conversationHistory }) 
+        });
+        const data = await res.json();
+        if (data.speak) { speak(data.speak); appendBubble('jarvis', data.speak); }
+      } catch (e) {}
     }, 900000);
+
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && shouldBeListening) restartMicLoop(); });
   </script>
 </body>
 </html>

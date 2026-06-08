@@ -8,81 +8,101 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    body { background-color: #ffffff; font-family: sans-serif; }
-    /* Breathing Animation */
-    @keyframes breathing { 0%, 100% { transform: scale(1); opacity: 0.8; } 50% { transform: scale(1.1); opacity: 1; } }
-    .orb { transition: all 0.3s ease; }
-    .status-listening { background: #fee2e2 !important; box-shadow: 0 0 20px #fecaca; animation: breathing 1.5s infinite; }
-    .status-speaking { background: #dbeafe !important; box-shadow: 0 0 20px #bfdbfe; animation: breathing 1.5s infinite; }
-    .status-thinking { background: #fef3c7 !important; border-style: dashed; animation: breathing 1s infinite; }
+    body { background-color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    
+    /* Breathing Orb Animation */
+    @keyframes breathing {
+      0% { transform: scale(1); opacity: 0.8; }
+      50% { transform: scale(1.2); opacity: 1; }
+      100% { transform: scale(1); opacity: 0.8; }
+    }
+    .orb { 
+      width: 120px; height: 120px; 
+      background: radial-gradient(circle, #e5e7eb 0%, #d1d5db 100%);
+      border-radius: 50%;
+      transition: all 0.5s ease;
+    }
+    .status-listening { animation: breathing 1.5s infinite; background: radial-gradient(circle, #fca5a5 0%, #ef4444 100%) !important; }
+    .status-speaking { animation: breathing 1.5s infinite; background: radial-gradient(circle, #93c5fd 0%, #3b82f6 100%) !important; }
+    .status-thinking { border: 2px dashed #f59e0b; animation: breathing 1s infinite; background: #fffbeb !important; }
   </style>
 </head>
 <body class="flex flex-col h-screen overflow-hidden">
 
-  <div id="chatHistory" class="flex-1 overflow-y-auto px-6 py-8 space-y-6 flex flex-col"></div>
+  <div id="chatHistory" class="flex-1 overflow-y-auto px-6 py-10 space-y-6 flex flex-col">
+    </div>
 
-  <div class="h-32 flex items-center justify-center border-t border-gray-100 bg-white">
-    <div id="coreButton" class="orb w-16 h-16 rounded-full cursor-pointer flex items-center justify-center bg-gray-100 shadow-md">
-      <span id="statusIcon" class="text-xl">🎙️</span>
+  <div class="h-48 flex items-center justify-center bg-white">
+    <div id="coreButton" class="orb shadow-lg cursor-pointer flex items-center justify-center">
+      <span id="statusText" class="text-[10px] font-bold text-gray-500 uppercase tracking-widest">TAP</span>
     </div>
   </div>
 
   <script>
-    // --- ORIGINAL LOGIC VARIABLES ---
+    // --- 1. CORE LOGIC (PRESERVED) ---
     let wakeLock = null;
     const chatHistory = document.getElementById('chatHistory');
     const coreButton = document.getElementById('coreButton');
-    const statusIcon = document.getElementById('statusIcon');
-    let recognition, isListening = false, shouldBeListening = false, silenceTimer = null;
+    const statusText = document.getElementById('statusText');
+    
+    let recognition, isListening = false, shouldBeListening = false;
     const synth = window.speechSynthesis;
     let conversationHistory = [];
 
-    // --- FUNCTIONALITY: PWA & WAKELOCK (RETAINED) ---
+    // --- 2. AUDIO FEEDBACK (FIX FOR BEEP SOUND) ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playBeep() {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.frequency.value = 440;
+      gain.gain.value = 0.1;
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.1);
+    }
+
     async function acquireWakeLock() {
       if ('wakeLock' in navigator) {
         try { wakeLock = await navigator.wakeLock.request('screen'); } catch (err) {}
       }
     }
 
-    // --- FUNCTIONALITY: MIC LOOP (RETAINED) ---
+    // --- 3. SPEECH LOGIC (PRESERVED) ---
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = true;
 
-      recognition.onstart = () => { isListening = true; setUIState('listening'); acquireWakeLock(); };
+      recognition.onstart = () => { isListening = true; setUIState('listening'); playBeep(); acquireWakeLock(); };
       recognition.onresult = (event) => {
         let final = '';
         for (let i = event.resultIndex; i < event.results.length; ++i) { if (event.results[i].isFinal) final += event.results[i][0].transcript; }
-        if (final) {
-          clearTimeout(silenceTimer);
-          updateChatUI('user', final);
-          processSpeech(final);
-        }
+        if (final) { updateChatUI('user', final); processSpeech(final); }
       };
       recognition.onend = () => { isListening = false; if (shouldBeListening && !synth.speaking) restartMicLoop(); };
     }
 
     function restartMicLoop() {
-      setTimeout(() => { if (!isListening && shouldBeListening) try { recognition.start(); } catch(e) {} }, 400);
+      setTimeout(() => { if (!isListening && shouldBeListening) try { recognition.start(); } catch(e) {} }, 500);
     }
 
-    // --- UI UPDATER ---
+    // --- 4. UI & STATE UPDATERS ---
     function updateChatUI(role, text) {
-      const msgDiv = document.createElement('div');
-      msgDiv.className = role === 'user' ? 'self-end bg-gray-100 px-4 py-2 rounded-2xl max-w-[80%] text-sm' : 'self-start text-gray-800 max-w-[80%] text-sm';
-      msgDiv.innerText = text;
-      chatHistory.appendChild(msgDiv);
+      const div = document.createElement('div');
+      div.className = role === 'user' ? 'self-end bg-gray-100 text-gray-700 px-4 py-2 rounded-2xl max-w-[85%] text-sm' : 'self-start text-gray-800 max-w-[85%] text-sm';
+      div.innerText = text;
+      chatHistory.appendChild(div);
       chatHistory.scrollTop = chatHistory.scrollHeight;
     }
 
     function setUIState(state) {
-      coreButton.className = `orb w-16 h-16 rounded-full cursor-pointer flex items-center justify-center transition-all shadow-md status-${state}`;
-      statusIcon.innerText = state === 'listening' ? '🔴' : (state === 'speaking' ? '🔊' : (state === 'thinking' ? '⚡' : '🎙️'));
+      coreButton.className = `orb shadow-lg cursor-pointer flex items-center justify-center status-${state}`;
+      statusText.innerText = state === 'listening' ? 'LISTENING' : (state === 'speaking' ? 'JARVIS' : (state === 'thinking' ? 'THINKING' : 'TAP'));
     }
 
-    // --- LOGIC: PROCESS & SPEAK (RETAINED) ---
+    // --- 5. CHAT ENGINE (PRESERVED) ---
     async function processSpeech(text) {
       setUIState('thinking');
       conversationHistory.push({ role: 'user', content: text });
@@ -104,10 +124,13 @@
     function speak(text) {
       setUIState('speaking');
       const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
       utterance.onend = () => { setUIState('idle'); if(shouldBeListening) restartMicLoop(); };
       synth.speak(utterance);
     }
 
+    // --- 6. EVENT LISTENERS ---
     coreButton.addEventListener('click', () => {
       acquireWakeLock();
       if(synth.speaking) { synth.cancel(); shouldBeListening = true; restartMicLoop(); return; }
@@ -115,7 +138,7 @@
       else { shouldBeListening = true; restartMicLoop(); }
     });
 
-    // --- HEARTBEAT / POKE (RETAINED) ---
+    // --- 7. HEARTBEAT (PRESERVED) ---
     setInterval(async () => {
       if (!shouldBeListening || synth.speaking || isListening) return;
       try {

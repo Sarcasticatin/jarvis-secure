@@ -1,45 +1,37 @@
-// ═══════════════════════════════════════════════════════════
-//  JARVIS POKE ENDPOINT — /api/poke.js
-//  Called by Vercel Cron every 15 minutes.
-//  Generates a proactive JARVIS thought and queues it
-//  in Redis. When the PWA comes to foreground, it reads
-//  this via check_pending_speak and speaks it aloud.
-//
-//  vercel.json:
-//  {
-//    "crons": [{ "path": "/api/poke", "schedule": "*/15 * * * *" }]
-//  }
-// ═══════════════════════════════════════════════════════════
-
 export default async function handler(req, res) {
-  // Vercel cron calls this as GET. Protect it.
   const authHeader = req.headers['authorization'];
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    // Allow Vercel's own cron system (no auth header)
-    // but block random external pings
     if (req.headers['x-vercel-cron'] !== '1') {
       return res.status(401).json({ error: 'Unauthorized' });
     }
   }
 
+  // ── FAIL-SAFE REDIS HELPER ──────────────────────────────
   async function redisCmd(cmd) {
-    const r = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
-      method:  'POST',
-      headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
-      body:    JSON.stringify(cmd)
-    });
-    return (await r.json()).result;
+    try {
+      if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
+        return null;
+      }
+      const r = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
+        method:  'POST',
+        headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
+        body:    JSON.stringify(cmd)
+      });
+      if (!r.ok) return null;
+      const data = await r.json();
+      return data.result;
+    } catch (err) {
+      console.warn('Poke Redis Bypass:', err.message);
+      return null;
+    }
   }
 
   try {
-    // Check if there's already a pending speak not yet consumed
     const existing = await redisCmd(['GET', 'jarvis_pending_speak']);
     if (existing) {
-      // Don't overwrite an unconsumed poke
       return res.status(200).json({ status: 'skipped', reason: 'pending_exists' });
     }
 
-    // Load memory
     let memory = [];
     const memRaw = await redisCmd(['GET', 'jarvis_permanent_memory']);
     if (memRaw) memory = JSON.parse(memRaw);
@@ -85,7 +77,6 @@ MEMORY:\n${memSnippet || 'No prior context yet — introduce yourself briefly.'}
     const speak = data.choices?.[0]?.message?.content?.trim() || null;
 
     if (speak) {
-      // Queue in Redis, expires in 20 min (one cron cycle + buffer)
       await redisCmd(['SET',    'jarvis_pending_speak', speak]);
       await redisCmd(['EXPIRE', 'jarvis_pending_speak', '1200']);
     }

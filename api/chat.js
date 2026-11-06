@@ -1,6 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — chat.js (Vercel Serverless)
-//  Handles: chat, poke, check_pending_speak, self-modify
+//  JARVIS CORE BACKEND — chat.js (Vercel Serverless) - FIXED
 // ═══════════════════════════════════════════════════════════
 
 export default async function handler(req, res) {
@@ -10,23 +9,35 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
 
-  // ── Redis helper ──────────────────────────────────────────
+  // ── Redis helper (FAIL-SAFE WRAPPER) ──────────────────────
   async function redisCmd(cmd) {
-    const r = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
-      method:  'POST',
-      headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
-      body:    JSON.stringify(cmd)
-    });
-    return (await r.json()).result;
+    try {
+      if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
+        return null;
+      }
+      const r = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
+        method:  'POST',
+        headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
+        body:    JSON.stringify(cmd)
+      });
+      if (!r.ok) return null;
+      const data = await r.json();
+      return data.result;
+    } catch (err) {
+      console.warn('Redis Bypass:', err.message);
+      return null;
+    }
   }
 
   // ── GitHub helper ─────────────────────────────────────────
   async function ghGet(path) {
-    const r = await fetch(
-      `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
-      { headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'User-Agent': 'Jarvis-Stark-Core' } }
-    );
-    return r.json();
+    try {
+      const r = await fetch(
+        `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
+        { headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'User-Agent': 'Jarvis-Stark-Core' } }
+      );
+      return r.json();
+    } catch(e) { return {}; }
   }
 
   async function ghPut(path, content, sha, message) {
@@ -66,11 +77,9 @@ export default async function handler(req, res) {
   try {
     const body = req.body || {};
 
-    // ══════════════════════════════════════════════════════════
-    //  1. POKE — JARVIS initiates proactively
-    // ══════════════════════════════════════════════════════════
+    // 1. POKE FLOW
     if (body.type === 'poke') {
-      if (Math.random() > 0.55) return res.status(200).json({ speak: null }); // 45% fire rate
+      if (Math.random() > 0.55) return res.status(200).json({ speak: null });
 
       let memory = [];
       try {
@@ -78,7 +87,6 @@ export default async function handler(req, res) {
         if (raw) memory = JSON.parse(raw);
       } catch (e) {}
 
-      // Build a readable memory snippet for context
       const memSnippet = memory.slice(-6)
         .map(m => `${m.role === 'user' ? 'Boss' : 'JARVIS'}: ${m.content}`)
         .join('\n');
@@ -102,18 +110,15 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
 
       const speak = pokeData.choices?.[0]?.message?.content || null;
 
-      // Save the poke as a pending speak so visibility handler can pick it up
       if (speak) {
         await redisCmd(['SET', 'jarvis_pending_speak', speak]);
-        await redisCmd(['EXPIRE', 'jarvis_pending_speak', '900']); // expires in 15 min
+        await redisCmd(['EXPIRE', 'jarvis_pending_speak', '900']);
       }
 
       return res.status(200).json({ speak });
     }
 
-    // ══════════════════════════════════════════════════════════
-    //  2. CHECK PENDING SPEAK — called on app foreground restore
-    // ══════════════════════════════════════════════════════════
+    // 2. CHECK PENDING SPEAK
     if (body.type === 'check_pending_speak') {
       const pending = await redisCmd(['GET', 'jarvis_pending_speak']);
       if (pending) {
@@ -123,9 +128,7 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       return res.status(200).json({ speak: null });
     }
 
-    // ══════════════════════════════════════════════════════════
-    //  3. STANDARD CHAT FLOW
-    // ══════════════════════════════════════════════════════════
+    // 3. STANDARD CHAT FLOW
     const { history: frontendHistory } = body;
     if (!frontendHistory || !Array.isArray(frontendHistory)) {
       return res.status(400).json({ error: 'Invalid payload.' });
@@ -134,7 +137,6 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     const latestMsg  = frontendHistory[frontendHistory.length - 1];
     const userText   = latestMsg?.content?.toLowerCase().trim() || '';
 
-    // Load cloud memory + pending update in parallel
     let cloudHistory   = [];
     let pendingUpdate  = null;
     try {
@@ -148,7 +150,7 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
 
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
 
-    // ── Pending code confirm flow ──
+    // Confirm deployment flow
     if (pendingUpdate && (userText.includes('yes') || userText.includes('confirm') || userText.includes('do it') || userText.includes('deploy'))) {
       try {
         const { file_path, new_code, commit_message } = pendingUpdate;
@@ -161,7 +163,6 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       }
     }
 
-    // Push latest user message to cloud history
     cloudHistory.push(latestMsg);
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
 
@@ -172,7 +173,6 @@ Respond in 1-2 sentences max. No markdown. Use long-term memory context provided
 If asked to modify yourself or any file: always use modify_self or update_code tools, never attempt to write code inline.`
     };
 
-    // ── Tool definitions ──
     const tools = [
       {
         type: 'function', function: {
@@ -190,15 +190,14 @@ If asked to modify yourself or any file: always use modify_self or update_code t
       },
       {
         type: 'function', function: {
-          // ★ THE BIG FIX: atomic read → rewrite in one tool call
           name: 'modify_self',
-          description: 'Read a file, generate an improved version based on the user request, and stage it for confirmation. Use this for ANY request to update, fix, or improve code files.',
+          description: 'Read a file, generate an improved version based on the user request, and stage it for confirmation.',
           parameters: {
             type: 'object',
             properties: {
-              file_path:      { type: 'string', description: 'Path of the file to modify, e.g. pages/api/chat.js' },
-              commit_message: { type: 'string', description: 'Git commit message describing the change' },
-              instructions:   { type: 'string', description: 'Precise description of what changes to make to the file' }
+              file_path:      { type: 'string' },
+              commit_message: { type: 'string' },
+              instructions:   { type: 'string' }
             },
             required: ['file_path', 'commit_message', 'instructions']
           }
@@ -212,7 +211,7 @@ If asked to modify yourself or any file: always use modify_self or update_code t
             type: 'object',
             properties: {
               file_path:      { type: 'string' },
-              new_code:       { type: 'string', description: 'Complete new file content' },
+              new_code:       { type: 'string' },
               commit_message: { type: 'string' }
             },
             required: ['file_path', 'new_code', 'commit_message']
@@ -235,12 +234,10 @@ If asked to modify yourself or any file: always use modify_self or update_code t
       }
     ];
 
-    // ── First GPT call ──
     let firstCall = await gpt([systemMessage, ...cloudHistory], tools);
     let msgOut    = firstCall.choices?.[0]?.message;
     let finalReply = '';
 
-    // Re-call GPT with tool result
     async function callWithToolResult(toolCall, toolResult) {
       const r = await gpt([
         systemMessage, ...cloudHistory,
@@ -254,7 +251,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
       const toolCall = msgOut.tool_calls[0];
       const args     = JSON.parse(toolCall.function.arguments);
 
-      // ── web_search ──
       if (toolCall.function.name === 'web_search') {
         const tvRes  = await fetch('https://api.tavily.com/search', {
           method:  'POST',
@@ -265,8 +261,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
         const results   = tvData.results?.slice(0, 3).map(r => r.content).join('\n') || 'No results.';
         finalReply = await callWithToolResult(toolCall, results);
       }
-
-      // ── read_file ──
       else if (toolCall.function.name === 'read_file') {
         const fileData = await ghGet(args.file_path);
         const content  = fileData.content
@@ -274,17 +268,12 @@ If asked to modify yourself or any file: always use modify_self or update_code t
           : 'File not found.';
         finalReply = await callWithToolResult(toolCall, content);
       }
-
-      // ── modify_self (THE BIG FIX) ──
       else if (toolCall.function.name === 'modify_self') {
-        // Step 1: Read current file
         const fileData = await ghGet(args.file_path);
         if (!fileData.content) {
           finalReply = `Cannot locate '${args.file_path}', sir. Confirm the path.`;
         } else {
           const currentCode = Buffer.from(fileData.content, 'base64').toString('utf-8');
-
-          // Step 2: GPT rewrites the file
           const rewriteCall = await gpt([
             {
               role: 'system',
@@ -301,7 +290,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
           if (!newCode || newCode.length < 50) {
             finalReply = 'Code generation failed. The rewrite was empty, sir.';
           } else {
-            // Step 3: Stage as pending (user still confirms)
             await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
               file_path:      args.file_path,
               new_code:       newCode,
@@ -311,8 +299,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
           }
         }
       }
-
-      // ── update_code (direct, when GPT already has new_code) ──
       else if (toolCall.function.name === 'update_code') {
         await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
           file_path:      args.file_path,
@@ -321,8 +307,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
         })]);
         finalReply = `Patch staged for '${args.file_path}'. Awaiting your confirmation, sir.`;
       }
-
-      // ── delete_file ──
       else if (toolCall.function.name === 'delete_file') {
         const fileData = await ghGet(args.file_path);
         if (!fileData.sha) {
@@ -338,7 +322,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
       finalReply = msgOut?.content || 'Core response error.';
     }
 
-    // ── Save memory ──
     if (finalReply) {
       cloudHistory.push({ role: 'assistant', content: finalReply });
       await redisCmd(['SET', 'jarvis_permanent_memory', JSON.stringify(cloudHistory.slice(-20))]);
@@ -348,6 +331,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
 
   } catch (err) {
     console.error('JARVIS CORE FAULT:', err);
-    return res.status(200).json({ reply: 'Critical fault in Stark cognitive core, boss.' });
+    return res.status(500).json({ error: err.message });
   }
 }

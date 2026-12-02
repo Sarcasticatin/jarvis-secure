@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — chat.js (Vercel Serverless) - FIXED
+//  JARVIS CORE BACKEND — chat.js (Gemini + Full Tools + Memory)
 // ═══════════════════════════════════════════════════════════
 
 export default async function handler(req, res) {
@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
 
-  // ── Redis helper (FAIL-SAFE WRAPPER) ──────────────────────
+  // ── Redis helper (Fail-Safe + Permanent Memory) ───────────
   async function redisCmd(cmd) {
     try {
       if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -37,7 +37,7 @@ export default async function handler(req, res) {
         { headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'User-Agent': 'Jarvis-Stark-Core' } }
       );
       return r.json();
-    } catch(e) { return {}; }
+    } catch (e) { return {}; }
   }
 
   async function ghPut(path, content, sha, message) {
@@ -62,22 +62,44 @@ export default async function handler(req, res) {
     );
   }
 
-  // ── OpenAI helper ─────────────────────────────────────────
+  // ── Google Gemini helper (Exact Vercel Name: Gemini_Api_Key) ─
   async function gpt(messages, tools = null, temp = 0.4) {
-    const body = { model: 'gpt-4o-mini', messages, temperature: temp, max_tokens: 1000 };
-    if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
-    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+    const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
+    }
+
+    const body = {
+      model: 'gemini-2.5-flash',
+      messages,
+      temperature: temp,
+      max_tokens: 1000
+    };
+    if (tools) {
+      body.tools = tools;
+      body.tool_choice = 'auto';
+    }
+
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
       method:  'POST',
-      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
-      body:    JSON.stringify(body)
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
     });
-    return (await r.json());
+
+    const data = await r.json();
+    if (!r.ok || data.error) {
+      throw new Error(data.error?.message || `Gemini API Error: ${r.status}`);
+    }
+    return data;
   }
 
   try {
     const body = req.body || {};
 
-    // 1. POKE FLOW
+    // 1. FOREGROUND POKE
     if (body.type === 'poke') {
       if (Math.random() > 0.55) return res.status(200).json({ speak: null });
 
@@ -99,7 +121,7 @@ export default async function handler(req, res) {
       const pokeData = await gpt([
         {
           role: 'system',
-          content: `You are JARVIS, Atin's personal AI. You are initiating contact unprompted.
+          content: `You are JARVIS, Atin's personal AI. You are initiating contact unprompted like a human companion.
 TONE: ${emotion}.
 TOPIC: ${topic}.
 RULE: Reference something specific from the recent memory below. One sentence only. British. No markdown.
@@ -108,7 +130,7 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
         { role: 'user', content: '[JARVIS initiates]' }
       ], null, 0.95);
 
-      const speak = pokeData.choices?.[0]?.message?.content || null;
+      const speak = pokeData.choices?.[0]?.message?.content?.trim() || null;
 
       if (speak) {
         await redisCmd(['SET', 'jarvis_pending_speak', speak]);
@@ -137,8 +159,8 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     const latestMsg  = frontendHistory[frontendHistory.length - 1];
     const userText   = latestMsg?.content?.toLowerCase().trim() || '';
 
-    let cloudHistory   = [];
-    let pendingUpdate  = null;
+    let cloudHistory  = [];
+    let pendingUpdate = null;
     try {
       const [memRaw, pendingRaw] = await Promise.all([
         redisCmd(['GET', 'jarvis_permanent_memory']),
@@ -169,7 +191,7 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     const systemMessage = {
       role: 'system',
       content: `You are JARVIS, Atin's advanced personal AI. Crisp, witty, confident, British.
-Respond in 1-2 sentences max. No markdown. Use long-term memory context provided.
+Respond in 1-2 sentences max. No markdown. Always remember and naturally use the conversation history and details Atin has shared with you.
 If asked to modify yourself or any file: always use modify_self or update_code tools, never attempt to write code inline.`
     };
 
@@ -239,9 +261,14 @@ If asked to modify yourself or any file: always use modify_self or update_code t
     let finalReply = '';
 
     async function callWithToolResult(toolCall, toolResult) {
+      const assistantToolMsg = {
+        role: 'assistant',
+        content: msgOut.content || null,
+        tool_calls: msgOut.tool_calls
+      };
       const r = await gpt([
         systemMessage, ...cloudHistory,
-        msgOut,
+        assistantToolMsg,
         { role: 'tool', tool_call_id: toolCall.id, name: toolCall.function.name, content: String(toolResult) }
       ]);
       return r.choices?.[0]?.message?.content || 'Processing complete, sir.';

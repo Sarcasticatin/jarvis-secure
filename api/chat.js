@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — chat.js (Gemini + Full Tools + Memory)
+//  JARVIS CORE BACKEND — chat.js (Gemini Auto-Model + Memory)
 // ═══════════════════════════════════════════════════════════
 
 export default async function handler(req, res) {
@@ -62,15 +62,10 @@ export default async function handler(req, res) {
     );
   }
 
-  // ── Google Gemini helper (Exact Vercel Name: Gemini_Api_Key) ─
-  async function gpt(messages, tools = null, temp = 0.4) {
-    const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
-    }
-
+  // ── Google Gemini helper (Auto-Model Detection) ───────────
+  async function callGeminiModel(apiKey, modelName, messages, tools, temp) {
     const body = {
-      model: 'gemini-2.5-flash',
+      model: modelName,
       messages,
       temperature: temp,
       max_tokens: 1000
@@ -89,11 +84,50 @@ export default async function handler(req, res) {
       body: JSON.stringify(body)
     });
 
-    const data = await r.json();
-    if (!r.ok || data.error) {
-      throw new Error(data.error?.message || `Gemini API Error: ${r.status}`);
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data };
+  }
+
+  async function gpt(messages, tools = null, temp = 0.4) {
+    const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
     }
-    return data;
+
+    const candidates = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    let lastRes = null;
+
+    for (const modelName of candidates) {
+      const res = await callGeminiModel(apiKey, modelName, messages, tools, temp);
+      if (res.ok && res.data?.choices) return res.data;
+      lastRes = res;
+      if (res.status !== 404) break;
+    }
+
+    // Agar saare default names 404 dein toh API key se live model list fetch karo
+    if (lastRes?.status === 404) {
+      const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+      const listData = await listRes.json().catch(() => ({}));
+      const validModel = (listData.models || []).find(m =>
+        (m.supportedGenerationMethods || []).includes('generateContent') &&
+        m.name.includes('flash') &&
+        !m.name.includes('tts') &&
+        !m.name.includes('audio') &&
+        !m.name.includes('image')
+      );
+
+      if (validModel) {
+        const cleanName = validModel.name.replace('models/', '');
+        const retryRes = await callGeminiModel(apiKey, cleanName, messages, tools, temp);
+        if (retryRes.ok && retryRes.data?.choices) return retryRes.data;
+        lastRes = retryRes;
+      }
+    }
+
+    const errDetail = Array.isArray(lastRes?.data)
+      ? lastRes.data[0]?.error?.message
+      : lastRes?.data?.error?.message;
+    throw new Error(errDetail || `Gemini API Error: ${lastRes?.status || 'Unknown'}`);
   }
 
   try {
@@ -171,6 +205,7 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     } catch (e) {}
 
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
+    cloudHistory = cloudHistory.filter(m => m && m.role && m.content);
 
     // Confirm deployment flow
     if (pendingUpdate && (userText.includes('yes') || userText.includes('confirm') || userText.includes('do it') || userText.includes('deploy'))) {
@@ -263,7 +298,7 @@ If asked to modify yourself or any file: always use modify_self or update_code t
     async function callWithToolResult(toolCall, toolResult) {
       const assistantToolMsg = {
         role: 'assistant',
-        content: msgOut.content || null,
+        content: msgOut.content || '',
         tool_calls: msgOut.tool_calls
       };
       const r = await gpt([

@@ -11,7 +11,6 @@
   
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    /* Fallback colors agar Tailwind CDN slow load ho */
     body { background-color: #000; color: #22d3ee; font-family: monospace; margin: 0; }
     .arc-reactor { transition: all 0.5s ease; }
     
@@ -68,8 +67,10 @@
     let recognition;
     const synth = window.speechSynthesis;
     let currentAudio = null;
+    let speakSafetyTimer = null;
     let isSpeaking = false;
     let isListening = false;
+    let isProcessing = false;
     let shouldBeListening = false; 
     let currentSpeechText = '';
     let silenceTimer = null;
@@ -90,7 +91,7 @@
       recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = true;
-      recognition.lang = 'en-IN';
+      recognition.lang = 'en-US';
 
       recognition.onstart = () => {
         isListening = true;
@@ -108,13 +109,13 @@
           else interimTranscript += event.results[i][0].transcript;
         }
         
-        currentSpeechText = finalTranscript || interimTranscript;
+        currentSpeechText = (finalTranscript || interimTranscript).trim();
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
           
           silenceTimer = setTimeout(() => {
-            if (isListening && currentSpeechText.trim().length > 0) {
+            if (currentSpeechText.length > 0 && !isProcessing) {
               stopMicPure();
               handleForceSubmit();
             }
@@ -123,12 +124,21 @@
       };
 
       recognition.onerror = (e) => {
-        if (shouldBeListening) restartMicLoop();
+        isListening = false;
+        if (shouldBeListening && !isSpeaking && !isProcessing) {
+          restartMicLoop();
+        }
       };
       
       recognition.onend = () => {
         isListening = false;
-        if (shouldBeListening && !isSpeaking && !(synth && synth.speaking)) {
+        // Agar user ne bola tha aur silenceTimer fire hone se pehle mic band hua toh turant submit karo
+        if (currentSpeechText.trim().length > 0 && !isProcessing) {
+          clearTimeout(silenceTimer);
+          handleForceSubmit();
+          return;
+        }
+        if (shouldBeListening && !isSpeaking && !isProcessing && !(synth && synth.speaking)) {
           restartMicLoop();
         }
       };
@@ -136,21 +146,39 @@
 
     function stopMicPure() {
       isListening = false;
-      try { recognition.stop(); } catch(e) {}
+      try { recognition.abort(); } catch(e) {
+        try { recognition.stop(); } catch(e2) {}
+      }
     }
 
     function handleForceSubmit() {
       clearTimeout(silenceTimer);
-      let textToSend = currentSpeechText;
+      let textToSend = currentSpeechText.trim();
+      currentSpeechText = '';
+
       if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
-        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
+        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace(/"$/, '').trim();
       }
 
-      if (textToSend && textToSend.trim().length > 0) {
+      if (textToSend.length > 0 && !isProcessing) {
         subtitleText.innerText = `You: "${textToSend}"`;
         processSpeech(textToSend);
+      } else if (shouldBeListening && !isSpeaking && !isProcessing) {
+        restartMicLoop();
+      }
+    }
+
+    function finishSpeakingAndResume() {
+      clearTimeout(speakSafetyTimer);
+      if (currentAudio) {
+        try { currentAudio.pause(); } catch(e) {}
+        currentAudio = null;
+      }
+      isSpeaking = false;
+      if (shouldBeListening) {
+        restartMicLoop();
       } else {
-        if (shouldBeListening) restartMicLoop();
+        resetUI();
       }
     }
 
@@ -158,16 +186,16 @@
       acquireWakeLock();
       
       if (currentAudio || isSpeaking || (synth && synth.speaking)) {
-        if (currentAudio) { currentAudio.pause(); currentAudio = null; }
         if (synth) synth.cancel();
-        isSpeaking = false;
         shouldBeListening = true;
-        restartMicLoop();
+        finishSpeakingAndResume();
         return;
       }
       
-      if (isListening) {
+      if (isListening || shouldBeListening) {
         shouldBeListening = false;
+        clearTimeout(silenceTimer);
+        currentSpeechText = '';
         stopMicPure();
         resetUI();
         return;
@@ -184,6 +212,7 @@
     });
 
     async function processSpeech(text) {
+      isProcessing = true;
       updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
       conversationHistory.push({ role: 'user', content: text });
       if (conversationHistory.length > 15) conversationHistory.shift();
@@ -197,26 +226,35 @@
         
         if (!response.ok) throw new Error(`Status: ${response.status}`);
         const data = await response.json();
+        isProcessing = false;
         
         if (data.reply) {
           conversationHistory.push({ role: 'assistant', content: data.reply });
           speak(data.reply);
         } else {
-          restartMicLoop();
+          if (shouldBeListening) restartMicLoop();
         }
       } catch (err) {
+        isProcessing = false;
         updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
-        restartMicLoop();
+        if (shouldBeListening) restartMicLoop();
       }
     }
 
     async function speak(responseText) {
       stopMicPure();
+      clearTimeout(speakSafetyTimer);
       if (synth) synth.cancel();
       if (currentAudio) { currentAudio.pause(); currentAudio = null; }
 
       isSpeaking = true;
       updateUI('speaking', '🔊', 'JARVIS', responseText);
+
+      // Safety guard: agar browser audio event miss kare toh bhi max 12 sec baad mic wapas chalu ho
+      const maxDurationMs = Math.min(Math.max(responseText.length * 90, 4000), 15000);
+      speakSafetyTimer = setTimeout(() => {
+        if (isSpeaking) finishSpeakingAndResume();
+      }, maxDurationMs);
 
       // 1. Pehle Cloud TTS (/api/speech -> ElevenLabs) try karega
       try {
@@ -234,14 +272,11 @@
 
         currentAudio.onended = () => {
           URL.revokeObjectURL(url);
-          currentAudio = null;
-          isSpeaking = false;
-          if (shouldBeListening) restartMicLoop();
+          finishSpeakingAndResume();
         };
         currentAudio.onerror = () => {
-          currentAudio = null;
-          isSpeaking = false;
-          if (shouldBeListening) restartMicLoop();
+          URL.revokeObjectURL(url);
+          finishSpeakingAndResume();
         };
 
         await currentAudio.play();
@@ -249,8 +284,7 @@
       } catch (e) {
         // 2. Fallback: Phone ki built-in British voice
         if (!synth) {
-          isSpeaking = false;
-          if (shouldBeListening) restartMicLoop();
+          finishSpeakingAndResume();
           return;
         }
 
@@ -263,26 +297,29 @@
         utterance.rate = 1.0;   
         utterance.pitch = 0.95;  
 
-        utterance.onend = () => {
-          isSpeaking = false;
-          if (shouldBeListening) restartMicLoop();
-        };
-        utterance.onerror = () => {
-          isSpeaking = false;
-          if (shouldBeListening) restartMicLoop();
-        };
+        utterance.onend = () => finishSpeakingAndResume();
+        utterance.onerror = () => finishSpeakingAndResume();
         
         synth.speak(utterance);
       }
     }
 
     function restartMicLoop() {
-      if (isSpeaking || (synth && synth.speaking)) return; 
+      if (isSpeaking || isProcessing || (synth && synth.speaking)) return; 
       setTimeout(() => {
-        if (!isListening && shouldBeListening && !isSpeaking) {
-          try { recognition.start(); } catch(e) {}
+        if (!isListening && shouldBeListening && !isSpeaking && !isProcessing) {
+          try { 
+            recognition.start(); 
+          } catch(e) {
+            // Agar iOS speech session busy ho toh 600ms baad dubara try karega
+            setTimeout(() => {
+              if (!isListening && shouldBeListening && !isSpeaking && !isProcessing) {
+                try { recognition.start(); } catch(e2) {}
+              }
+            }, 600);
+          }
         }
-      }, 400);
+      }, 450);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -290,7 +327,7 @@
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
-      if (statusClass === 'speaking') subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
+      if(statusClass === 'speaking') subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
       else subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
@@ -303,14 +340,14 @@
 
     // Hidden Hardware Self-Heal Guard
     setInterval(() => {
-      if (shouldBeListening && !isListening && !isSpeaking && !(synth && synth.speaking)) {
+      if (shouldBeListening && !isListening && !isSpeaking && !isProcessing && !(synth && synth.speaking)) {
         restartMicLoop();
       }
-    }, 3000);
+    }, 2500);
 
     // Foreground Proactive Poke Heartbeat (15 mins)
     setInterval(async () => {
-      if (!shouldBeListening || isSpeaking || (synth && synth.speaking) || isListening) return;
+      if (!shouldBeListening || isSpeaking || isProcessing || (synth && synth.speaking) || isListening) return;
       
       try {
         const response = await fetch('/api/chat', {
@@ -330,9 +367,9 @@
       } catch (err) {}
     }, 900000);
 
-    // Background Pending Speak Checker (App open/foreground hone par)
+    // Background Pending Speak Checker
     async function checkPendingSpeak() {
-      if (isSpeaking || isListening) return;
+      if (isSpeaking || isListening || isProcessing) return;
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
@@ -351,7 +388,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (shouldBeListening) restartMicLoop();
+        if (shouldBeListening && !isSpeaking && !isProcessing) restartMicLoop();
         checkPendingSpeak();
       }
     });

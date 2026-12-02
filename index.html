@@ -61,6 +61,8 @@
     // false = browser voice (Safari me stable, purane smooth version jaisa)
     // true  = /api/speech wali server voice (agar Safari block kare to apne aap browser voice par fallback)
     const USE_SERVER_TTS = false;
+    // iOS audio trick. Pehle working version me ye nahi tha. Mic ke saath takraye to false hi rakho.
+    const USE_SILENT_AUDIO = false;
 
     // ═══════════════ STATE ═══════════════
     let wakeLock = null;
@@ -72,6 +74,7 @@
     let currentSpeechText = '';
     let silenceTimer = null;
     let restartTimer = null;
+    let startWatch = null;
     let speakGuard = null;
     let speakId = 0;
     let currentAudio = null;
@@ -87,7 +90,7 @@
 
     // ═══════════════ SILENT AUDIO (iOS audio session zinda rakhta hai) ═══════════════
     function startSilentAudio() {
-      if (silentAudio) return;
+      if (!USE_SILENT_AUDIO || silentAudio) return;
       silentAudio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==");
       silentAudio.loop = true;
       silentAudio.volume = 0.01;
@@ -99,6 +102,10 @@
       if (!('wakeLock' in navigator)) return;
       try {
         wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => {
+          wakeLock = null;
+          if (shouldBeListening && document.visibilityState === 'visible') acquireWakeLock();
+        });
         wlStatus.innerText = 'STARK SHIELD: ENFORCED 🛡️';
         wlStatus.className = 'text-green-400 font-bold animate-pulse';
       } catch (e) {}
@@ -125,13 +132,21 @@
 
     // ═══════════════ SPEECH RECOGNITION (single instance) ═══════════════
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SR) {
+    function createRecognition() {
+      if (!SR) return;
+      if (recognition) {
+        try {
+          recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null;
+          recognition.abort();
+        } catch (e) {}
+      }
       recognition = new SR();
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
 
       recognition.onstart = () => {
+        clearTimeout(startWatch);
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
@@ -155,6 +170,9 @@
 
       recognition.onerror = (event) => {
         isListening = false;
+        if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          subtitleText.innerText = 'mic: ' + event.error;   // debug
+        }
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           shouldBeListening = false;
           updateUI('idle', '⚠️', 'MIC BLOCKED', 'Safari Settings me microphone permission allow karo.');
@@ -173,6 +191,7 @@
         restartMicLoop();
       };
     }
+    createRecognition();
 
     function stopMicPure() {
       isListening = false;
@@ -185,7 +204,19 @@
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
-        try { recognition.start(); } catch (e) {}
+        try { recognition.start(); }
+        catch (e) {                       // iOS: purana instance atka hua hai -> naya banao
+          createRecognition();
+          try { recognition.start(); } catch (e2) {}
+        }
+        // watchdog: 2.5s me mic start na ho to naya instance
+        clearTimeout(startWatch);
+        startWatch = setTimeout(() => {
+          if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
+            createRecognition();
+            try { recognition.start(); } catch (e) {}
+          }
+        }, 2500);
       }, 400);
     }
 
@@ -283,7 +314,7 @@
       isSpeaking = false;
       isProcessing = false;
       if (shouldBeListening) {
-        updateUI('listening', '🎙️', 'STANDBY', 'Listening, sir...');
+        updateUI('idle', '🎙️', 'STARTING', 'Mic starting...');
         restartMicLoop();
       } else {
         resetUI();

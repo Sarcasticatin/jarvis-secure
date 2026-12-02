@@ -51,97 +51,96 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: HYBRID V3 🧠</div>
+      <div>CORE: HYBRID V4 🧠</div>
     </div>
 
   </div>
 
   <script>
+    // ═══════════════ CONFIG ═══════════════
+    // false = browser voice (Safari me stable, purane smooth version jaisa)
+    // true  = /api/speech wali server voice (agar Safari block kare to apne aap browser voice par fallback)
+    const USE_SERVER_TTS = false;
+
+    // ═══════════════ STATE ═══════════════
     let wakeLock = null;
+    let recognition = null;          // EK hi instance, baar-baar reuse hota hai
+    let isListening = false;
+    let shouldBeListening = false;   // true = Jarvis "always on" hai, jab tak dobara tap na karo
+    let isProcessing = false;
+    let isSpeaking = false;
+    let currentSpeechText = '';
+    let silenceTimer = null;
+    let restartTimer = null;
+    let speakGuard = null;
+    let speakId = 0;
+    let currentAudio = null;
+    let silentAudio = null;
+    let conversationHistory = [];
+
+    const synth = window.speechSynthesis || null;
     const wlStatus = document.getElementById('wlStatus');
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
     const subtitleText = document.getElementById('subtitleText');
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const synth = window.speechSynthesis || null;
+    // ═══════════════ SILENT AUDIO (iOS audio session zinda rakhta hai) ═══════════════
+    function startSilentAudio() {
+      if (silentAudio) return;
+      silentAudio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==");
+      silentAudio.loop = true;
+      silentAudio.volume = 0.01;
+      silentAudio.play().catch(() => {});
+    }
 
-    let recognition = null;
-    let currentAudio = null;
-    let isSpeaking = false;
-    let isListening = false;
-    let isProcessing = false;
-    let shouldBeListening = false;
-
-    let currentSpeechText = '';
-    let silenceTimer = null;
-    let speakDoneTimer = null;
-    let conversationHistory = [];
-
+    // ═══════════════ WAKE LOCK ═══════════════
     async function acquireWakeLock() {
-      if ('wakeLock' in navigator) {
-        try {
-          wakeLock = await navigator.wakeLock.request('screen');
-          wlStatus.innerText = "STARK SHIELD: ENFORCED 🛡️";
-          wlStatus.className = "text-green-400 font-bold animate-pulse";
-        } catch (err) {}
-      }
+      if (!('wakeLock' in navigator)) return;
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wlStatus.innerText = 'STARK SHIELD: ENFORCED 🛡️';
+        wlStatus.className = 'text-green-400 font-bold animate-pulse';
+      } catch (e) {}
     }
 
-    function stopMic() {
-      isListening = false;
-      clearTimeout(silenceTimer);
-      if (recognition) {
-        const r = recognition;
-        recognition = null;
-        try { r.abort(); } catch (e) {}
-      }
+    // ═══════════════ UI ═══════════════
+    function updateUI(statusClass, icon, statusText, subtitle) {
+      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
+      coreIcon.innerText = icon;
+      coreStatusText.innerText = statusText;
+      subtitleText.innerText = subtitle;
+      subtitleText.className = statusClass === 'speaking'
+        ? 'text-sm text-cyan-300 font-medium leading-relaxed animate-pulse'
+        : 'text-sm text-zinc-400 font-medium leading-relaxed';
     }
 
-    function stopSpeech() {
-      clearTimeout(speakDoneTimer);
-      if (currentAudio) {
-        try {
-          currentAudio.pause();
-          currentAudio.src = '';
-        } catch (e) {}
-        currentAudio = null;
-      }
-      if (synth) {
-        try { synth.cancel(); } catch (e) {}
-      }
-      isSpeaking = false;
+    function resetUI() {
+      coreButton.className = 'arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]';
+      coreIcon.innerText = '🎙️';
+      coreStatusText.innerText = 'TAP TO START';
+      subtitleText.innerText = 'SYSTEM STANDBY';
+      subtitleText.className = 'text-sm text-zinc-400 font-medium leading-relaxed';
     }
 
-    function onSpeechFinished() {
-      stopSpeech();
-      isProcessing = false;
-      shouldBeListening = false;
-      updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core for next command, sir.');
-    }
+    // ═══════════════ SPEECH RECOGNITION (single instance) ═══════════════
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      recognition = new SR();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
 
-    function startListeningNow() {
-      if (!SpeechRecognition || isSpeaking || isProcessing) return;
-      stopMic();
-
-      const rec = new SpeechRecognition();
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.lang = 'en-US';
-
-      rec.onstart = () => {
+      recognition.onstart = () => {
         isListening = true;
-        shouldBeListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
         acquireWakeLock();
       };
 
-      rec.onresult = (event) => {
-        if (isProcessing) return;
-        let interim = '';
-        let final = '';
+      recognition.onresult = (event) => {
+        if (isProcessing || isSpeaking) return;
+        let interim = '', final = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           if (event.results[i].isFinal) final += event.results[i][0].transcript;
           else interim += event.results[i][0].transcript;
@@ -150,80 +149,82 @@
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
-          silenceTimer = setTimeout(() => {
-            if (!isProcessing && currentSpeechText.length > 0) {
-              submitSpokenText();
-            }
-          }, 1100);
+          silenceTimer = setTimeout(submitSpokenText, 1100);
         }
       };
 
-      rec.onerror = (event) => {
+      recognition.onerror = (event) => {
         isListening = false;
-        shouldBeListening = false;
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Enable microphone permission in Safari.');
-        } else {
-          updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
+          shouldBeListening = false;
+          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Safari Settings me microphone permission allow karo.');
+          return;
         }
+        // no-speech / aborted / network: bas dobara sunna shuru
+        restartMicLoop();
       };
 
-      rec.onend = () => {
+      recognition.onend = () => {
         isListening = false;
         if (!isProcessing && currentSpeechText.length > 0) {
           submitSpokenText();
           return;
         }
-        if (!isSpeaking && !isProcessing) {
-          shouldBeListening = false;
-          updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
-        }
+        restartMicLoop();
       };
+    }
 
-      recognition = rec;
-      try {
-        rec.start();
-      } catch (e) {
-        isListening = false;
-        shouldBeListening = false;
-        updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
-      }
+    function stopMicPure() {
+      isListening = false;
+      clearTimeout(silenceTimer);
+      try { recognition && recognition.stop(); } catch (e) {}
+    }
+
+    function restartMicLoop() {
+      if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
+        if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
+        try { recognition.start(); } catch (e) {}
+      }, 400);
     }
 
     function submitSpokenText() {
       clearTimeout(silenceTimer);
+      if (isProcessing || isSpeaking) return;
       const text = currentSpeechText.trim();
       currentSpeechText = '';
-      stopMic();
-
-      if (!text) {
-        shouldBeListening = false;
-        updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
-        return;
-      }
-
+      if (!text) { restartMicLoop(); return; }
+      isProcessing = true;
+      stopMicPure();
       subtitleText.innerText = `You: "${text}"`;
       processCommand(text);
     }
 
+    // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', () => {
+      startSilentAudio();   // iOS: tap ke andar hi hona chahiye
       acquireWakeLock();
 
-      if (isSpeaking) {
-        onSpeechFinished();
+      if (isSpeaking) {                 // bolte waqt tap = chup + turant sunna
+        stopSpeech();
+        shouldBeListening = true;
+        restartMicLoop();
         return;
       }
-
       if (isProcessing) return;
 
-      if (isListening || shouldBeListening) {
+      if (shouldBeListening) {          // dobara tap = band
         shouldBeListening = false;
         currentSpeechText = '';
-        stopMic();
+        clearTimeout(restartTimer);
+        stopMicPure();
+        stopSpeech();
         resetUI();
         return;
       }
 
+      shouldBeListening = true;         // pehla tap = hamesha ON
       if (synth) {
         try {
           const seed = new SpeechSynthesisUtterance(' ');
@@ -231,17 +232,14 @@
           synth.speak(seed);
         } catch (e) {}
       }
-
-      startListeningNow();
+      restartMicLoop();
     });
 
+    // ═══════════════ BACKEND ═══════════════
     async function processCommand(text) {
-      isProcessing = true;
-      stopMic();
       updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
-
       conversationHistory.push({ role: 'user', content: text });
-      if (conversationHistory.length > 15) conversationHistory.shift();
+      if (conversationHistory.length > 20) conversationHistory.shift();
 
       try {
         const res = await fetch('/api/chat', {
@@ -255,101 +253,118 @@
 
         if (reply) {
           conversationHistory.push({ role: 'assistant', content: reply });
-          await speak(reply);
+          speak(reply);
         } else {
-          onSpeechFinished();
+          isProcessing = false;
+          restartMicLoop();
         }
       } catch (err) {
         isProcessing = false;
-        shouldBeListening = false;
-        updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
+        updateUI('idle', '⚠️', 'ERROR', 'Telemetry stream lost.');
+        setTimeout(restartMicLoop, 2000);
       }
     }
 
-    async function speak(text) {
-      stopMic();
-      stopSpeech();
-      isSpeaking = true;
-      updateUI('speaking', '🔊', 'JARVIS', text);
+    // ═══════════════ SPEAK ═══════════════
+    function stopSpeech() {
+      speakId++;                         // purane callbacks ko invalid kar do
+      clearTimeout(speakGuard);
+      if (currentAudio) {
+        try { currentAudio.pause(); currentAudio.src = ''; } catch (e) {}
+        currentAudio = null;
+      }
+      if (synth) { try { synth.cancel(); } catch (e) {} }
+      isSpeaking = false;
+    }
 
-      const estimatedMs = Math.min(Math.max(text.length * 85, 3500), 14000);
-      speakDoneTimer = setTimeout(() => {
-        if (isSpeaking) onSpeechFinished();
-      }, estimatedMs);
+    function finishSpeaking(id) {
+      if (id !== speakId) return;
+      clearTimeout(speakGuard);
+      isSpeaking = false;
+      isProcessing = false;
+      if (shouldBeListening) {
+        updateUI('listening', '🎙️', 'STANDBY', 'Listening, sir...');
+        restartMicLoop();
+      } else {
+        resetUI();
+      }
+    }
 
+    function pickVoice() {
+      const voices = synth ? synth.getVoices() : [];
+      return voices.find(v => v.lang === 'en-GB' && (v.name.includes('Daniel') || v.name.includes('Siri')))
+          || voices.find(v => v.lang.startsWith('en-GB'))
+          || voices.find(v => v.lang.startsWith('en'));
+    }
+
+    function speakWithBrowserVoice(text, id) {
+      if (!synth) { finishSpeaking(id); return; }
+      // lambe reply ko sentences me todo (iOS long-speech bug)
+      const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
+      const voice = pickVoice();
+      let i = 0;
+      const next = () => {
+        if (id !== speakId) return;
+        if (i >= chunks.length) { finishSpeaking(id); return; }
+        const u = new SpeechSynthesisUtterance(chunks[i++]);
+        if (voice) u.voice = voice;
+        u.volume = 1.0; u.rate = 1.05; u.pitch = 0.92;
+        u.onend = next;
+        u.onerror = next;
+        synth.speak(u);
+      };
+      next();
+    }
+
+    async function speakWithServerVoice(text, id) {
       try {
         const res = await fetch('/api/speech', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text })
         });
-
-        if (res.ok) {
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          currentAudio = new Audio(url);
-          currentAudio.onended = () => {
-            URL.revokeObjectURL(url);
-            onSpeechFinished();
-          };
-          currentAudio.onerror = () => {
-            URL.revokeObjectURL(url);
-            onSpeechFinished();
-          };
-          await currentAudio.play();
-          return;
-        }
-      } catch (e) {}
-
-      if (!synth) {
-        onSpeechFinished();
-        return;
-      }
-
-      try {
-        const utter = new SpeechSynthesisUtterance(text);
-        const voices = synth.getVoices();
-        const gbVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel')))
-                     || voices.find(v => v.lang.startsWith('en-GB'));
-        if (gbVoice) utter.voice = gbVoice;
-        utter.volume = 1.0;
-        utter.rate = 1.0;
-        utter.pitch = 0.95;
-        utter.onend = () => onSpeechFinished();
-        utter.onerror = () => onSpeechFinished();
-        synth.speak(utter);
+        if (!res.ok || id !== speakId) return false;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        currentAudio = audio;
+        audio.onended = () => { URL.revokeObjectURL(url); finishSpeaking(id); };
+        audio.onerror = () => { URL.revokeObjectURL(url); finishSpeaking(id); };
+        await audio.play();
+        return true;
       } catch (e) {
-        onSpeechFinished();
+        return false;
       }
     }
 
-    function updateUI(statusClass, icon, statusText, subtitle) {
-      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
-      coreIcon.innerText = icon;
-      coreStatusText.innerText = statusText;
-      subtitleText.innerText = subtitle;
-      if (statusClass === 'speaking') {
-        subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
-      } else {
-        subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
-      }
-    }
-
-    function resetUI() {
+    async function speak(text) {
+      stopMicPure();
+      stopSpeech();
+      const id = speakId;
+      isSpeaking = true;
       isProcessing = false;
-      isSpeaking = false;
-      isListening = false;
-      shouldBeListening = false;
-      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
-      coreIcon.innerText = '🎙️';
-      coreStatusText.innerText = 'TAP TO START';
-      subtitleText.innerText = 'SYSTEM STANDBY';
-      subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
+      updateUI('speaking', '🔊', 'JARVIS', text);
+
+      // Safety net: agar koi callback na aaye to bhi app atke nahi
+      speakGuard = setTimeout(() => finishSpeaking(id), Math.min(Math.max(text.length * 100 + 6000, 8000), 120000));
+
+      if (USE_SERVER_TTS) {
+        const ok = await speakWithServerVoice(text, id);
+        if (ok || id !== speakId) return;
+      }
+      speakWithBrowserVoice(text, id);
     }
 
-    // Foreground poke every 15 mins when idle
+    // ═══════════════ SELF-HEAL (har 3 sec) ═══════════════
+    setInterval(() => {
+      if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) restartMicLoop();
+    }, 3000);
+
+    // ═══════════════ POKE (har 15 min) ═══════════════
     setInterval(async () => {
-      if (isSpeaking || isProcessing || isListening) return;
+      if (!shouldBeListening || isSpeaking || isProcessing) return;
+      if (document.visibilityState !== 'visible') return;
+      if (currentSpeechText.length > 0) return;
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -358,17 +373,17 @@
         });
         if (!res.ok) return;
         const data = await res.json();
-        if (data.speak && data.speak.trim().length > 0) {
+        if (data.speak && data.speak.trim()) {
           conversationHistory.push({ role: 'assistant', content: data.speak });
-          if (conversationHistory.length > 15) conversationHistory.shift();
-          await speak(data.speak);
+          if (conversationHistory.length > 20) conversationHistory.shift();
+          speak(data.speak);
         }
       } catch (e) {}
     }, 900000);
 
-    // Background pending speak check on open/restore
+    // ═══════════════ PENDING SPEAK + VISIBILITY ═══════════════
     async function checkPendingSpeak() {
-      if (isSpeaking || isProcessing || isListening) return;
+      if (isSpeaking || isProcessing) return;
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -377,24 +392,25 @@
         });
         if (!res.ok) return;
         const data = await res.json();
-        if (data.speak && data.speak.trim().length > 0) {
+        if (data.speak && data.speak.trim()) {
           conversationHistory.push({ role: 'assistant', content: data.speak });
-          if (conversationHistory.length > 15) conversationHistory.shift();
-          await speak(data.speak);
+          if (conversationHistory.length > 20) conversationHistory.shift();
+          speak(data.speak);
         }
       } catch (e) {}
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState !== 'visible') return;
+      if (shouldBeListening) {
         acquireWakeLock();
-        checkPendingSpeak();
+        if (silentAudio) silentAudio.play().catch(() => {});
+        restartMicLoop();
       }
+      checkPendingSpeak();
     });
 
-    window.addEventListener('load', () => {
-      setTimeout(checkPendingSpeak, 1200);
-    });
+    window.addEventListener('load', () => setTimeout(checkPendingSpeak, 1200));
   </script>
 </body>
 </html>

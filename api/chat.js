@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — chat.js (Multi-Model Fallback + Memory)
+//  JARVIS CORE BACKEND — chat.js (Timeout + Multi-Model)
 // ═══════════════════════════════════════════════════════════
 
 export default async function handler(req, res) {
@@ -9,17 +9,27 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 7000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // ── Redis helper (Fail-Safe + Permanent Memory) ───────────
   async function redisCmd(cmd) {
     try {
       if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
         return null;
       }
-      const r = await fetch(process.env.UPSTASH_REDIS_REST_URL, {
+      const r = await fetchWithTimeout(process.env.UPSTASH_REDIS_REST_URL, {
         method:  'POST',
         headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
         body:    JSON.stringify(cmd)
-      });
+      }, 3000);
       if (!r.ok) return null;
       const data = await r.json();
       return data.result;
@@ -32,37 +42,40 @@ export default async function handler(req, res) {
   // ── GitHub helper ─────────────────────────────────────────
   async function ghGet(path) {
     try {
-      const r = await fetch(
+      const r = await fetchWithTimeout(
         `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
-        { headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'User-Agent': 'Jarvis-Stark-Core' } }
+        { headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'User-Agent': 'Jarvis-Stark-Core' } },
+        5000
       );
       return r.json();
     } catch (e) { return {}; }
   }
 
   async function ghPut(path, content, sha, message) {
-    return fetch(
+    return fetchWithTimeout(
       `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
       {
         method:  'PUT',
         headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'Jarvis-Stark-Core' },
         body:    JSON.stringify({ message, content: Buffer.from(content).toString('base64'), sha })
-      }
+      },
+      6000
     );
   }
 
   async function ghDelete(path, sha, message) {
-    return fetch(
+    return fetchWithTimeout(
       `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
       {
         method:  'DELETE',
         headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'Jarvis-Stark-Core' },
         body:    JSON.stringify({ message, sha })
-      }
+      },
+      6000
     );
   }
 
-  // ── Google Gemini helper (High-Demand Cascade Fallback) ───
+  // ── Google Gemini helper (Timeout + Cascade Fallback) ─────
   async function callGeminiModel(apiKey, modelName, messages, tools, temp) {
     const body = {
       model: modelName,
@@ -75,17 +88,25 @@ export default async function handler(req, res) {
       body.tool_choice = 'auto';
     }
 
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
-      method:  'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(body)
-    });
+    try {
+      const r = await fetchWithTimeout(
+        'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+        {
+          method:  'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(body)
+        },
+        6500
+      );
 
-    const data = await r.json().catch(() => ({}));
-    return { ok: r.ok, status: r.status, data };
+      const data = await r.json().catch(() => ({}));
+      return { ok: r.ok, status: r.status, data };
+    } catch (err) {
+      return { ok: false, status: 504, data: { error: { message: err.name === 'AbortError' ? 'Model timeout' : err.message } } };
+    }
   }
 
   async function gpt(messages, tools = null, temp = 0.4) {
@@ -94,7 +115,6 @@ export default async function handler(req, res) {
       throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
     }
 
-    // High demand (503/429) ya 404 aane par agle fast model par shift karega
     const candidates = [
       'gemini-2.5-flash-lite',
       'gemini-2.0-flash',
@@ -108,27 +128,7 @@ export default async function handler(req, res) {
       const res = await callGeminiModel(apiKey, modelName, messages, tools, temp);
       if (res.ok && res.data?.choices) return res.data;
       lastRes = res;
-      // Sirf invalid API key (401/403) par loop roko, baaki par fallback try karo
       if (res.status === 401 || res.status === 403) break;
-    }
-
-    // Agar saare default names fail hon toh live model list se fallback uthao
-    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
-    const listData = await listRes.json().catch(() => ({}));
-    const validModels = (listData.models || []).filter(m =>
-      (m.supportedGenerationMethods || []).includes('generateContent') &&
-      m.name.includes('flash') &&
-      !m.name.includes('tts') &&
-      !m.name.includes('audio') &&
-      !m.name.includes('image')
-    );
-
-    for (const m of validModels.slice(0, 3)) {
-      const cleanName = m.name.replace('models/', '');
-      if (candidates.includes(cleanName)) continue;
-      const retryRes = await callGeminiModel(apiKey, cleanName, messages, tools, temp);
-      if (retryRes.ok && retryRes.data?.choices) return retryRes.data;
-      lastRes = retryRes;
     }
 
     const errDetail = Array.isArray(lastRes?.data)
@@ -216,7 +216,6 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
     cloudHistory = cloudHistory.filter(m => m && m.role && m.content);
 
-    // Confirm deployment flow
     if (pendingUpdate && (userText.includes('yes') || userText.includes('confirm') || userText.includes('do it') || userText.includes('deploy'))) {
       try {
         const { file_path, new_code, commit_message } = pendingUpdate;
@@ -323,11 +322,11 @@ If asked to modify yourself or any file: always use modify_self or update_code t
       const args     = JSON.parse(toolCall.function.arguments);
 
       if (toolCall.function.name === 'web_search') {
-        const tvRes  = await fetch('https://api.tavily.com/search', {
+        const tvRes  = await fetchWithTimeout('https://api.tavily.com/search', {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ api_key: process.env.TAVILY_KEY, query: args.query, search_depth: 'basic' })
-        });
+        }, 5000);
         const tvData    = await tvRes.json();
         const results   = tvData.results?.slice(0, 3).map(r => r.content).join('\n') || 'No results.';
         finalReply = await callWithToolResult(toolCall, results);
@@ -402,9 +401,6 @@ If asked to modify yourself or any file: always use modify_self or update_code t
 
   } catch (err) {
     console.error('JARVIS CORE FAULT:', err);
-    if (err.status === 503 || err.status === 429 || (err.message && err.message.includes('high demand'))) {
-      return res.status(200).json({ reply: 'My cognitive servers are experiencing brief traffic congestion, sir. Please repeat that.' });
-    }
-    return res.status(500).json({ error: err.message });
+    return res.status(200).json({ reply: 'My cognitive servers are running slow right now, sir. Please try again in a moment.' });
   }
 }

@@ -79,10 +79,12 @@
     let isAudioPlaying = false;
     let isListening = false;
     let isProcessing = false;
-    let shouldBeListening = false; 
+    let shouldBeListening = false;
+    let isRestartPending = false;
     let currentSpeechText = '';
     let silenceTimer = null;
     let restartTimer = null;
+    let startWatchdog = null;
     let conversationHistory = [];
 
     function isJarvisTalking() {
@@ -107,7 +109,12 @@
       rec.lang = 'en-US';
 
       rec.onstart = () => {
-        if (isJarvisTalking()) return;
+        clearTimeout(startWatchdog);
+        isRestartPending = false;
+        if (isJarvisTalking() || !shouldBeListening) {
+          try { rec.abort(); } catch(e) {}
+          return;
+        }
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
@@ -139,26 +146,29 @@
       };
 
       rec.onerror = (e) => {
+        clearTimeout(startWatchdog);
+        isRestartPending = false;
         isListening = false;
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           shouldBeListening = false;
           updateUI('idle', '⚠️', 'MIC BLOCKED', 'Check iPhone Safari mic permission.');
           return;
         }
-        if (e.error !== 'no-speech' && e.error !== 'aborted') {
-          subtitleText.innerText = `Mic fault: ${e.error}`;
+        if (shouldBeListening && !isJarvisTalking()) {
+          restartMicLoop(900);
         }
-        if (shouldBeListening && !isJarvisTalking()) restartMicLoop();
       };
       
       rec.onend = () => {
+        clearTimeout(startWatchdog);
+        isRestartPending = false;
         isListening = false;
         if (!isProcessing && currentSpeechText.length > 0) {
           handleForceSubmit();
           return;
         }
         if (shouldBeListening && !isJarvisTalking()) {
-          restartMicLoop();
+          restartMicLoop(900);
         }
       };
 
@@ -167,11 +177,11 @@
 
     function stopMicPure() {
       isListening = false;
+      isRestartPending = false;
       clearTimeout(restartTimer);
+      clearTimeout(startWatchdog);
       if (recognition) {
-        try { recognition.abort(); } catch(e) {
-          try { recognition.stop(); } catch(e2) {}
-        }
+        try { recognition.abort(); } catch(e) {}
         recognition = null;
       }
     }
@@ -186,7 +196,7 @@
         subtitleText.innerText = `You: "${textToSend}"`;
         processSpeech(textToSend);
       } else if (shouldBeListening && !isJarvisTalking()) {
-        restartMicLoop();
+        restartMicLoop(700);
       }
     }
 
@@ -199,7 +209,7 @@
         isProcessing = false;
         if (synth) synth.cancel();
         shouldBeListening = true;
-        restartMicLoop();
+        restartMicLoop(500);
         return;
       }
       
@@ -213,7 +223,7 @@
       }
 
       shouldBeListening = true;
-      restartMicLoop();
+      restartMicLoop(300);
       
       if (synth) {
         const silentSeed = new SpeechSynthesisUtterance(' ');
@@ -235,6 +245,7 @@
 
     async function processSpeech(text) {
       isProcessing = true;
+      stopMicPure();
       updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
       conversationHistory.push({ role: 'user', content: text });
       if (conversationHistory.length > 15) conversationHistory.shift();
@@ -254,12 +265,12 @@
           speak(data.reply);
         } else {
           isProcessing = false;
-          if (shouldBeListening) restartMicLoop();
+          if (shouldBeListening) restartMicLoop(900);
         }
       } catch (err) {
         isProcessing = false;
         updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
-        if (shouldBeListening) restartMicLoop();
+        if (shouldBeListening) restartMicLoop(900);
       }
     }
 
@@ -271,7 +282,7 @@
       isAudioPlaying = true;
       updateUI('speaking', '🔊', 'JARVIS', responseText);
 
-      // 1. Pehle Cloud TTS (/api/speech) try karega
+      // 1. Cloud TTS (/api/speech)
       try {
         const res = await fetch('/api/speech', {
           method: 'POST',
@@ -290,14 +301,14 @@
           currentAudio = null;
           isAudioPlaying = false;
           isProcessing = false;
-          if (shouldBeListening) restartMicLoop();
+          if (shouldBeListening) restartMicLoop(900);
         };
         currentAudio.onerror = () => {
           URL.revokeObjectURL(url);
           currentAudio = null;
           isAudioPlaying = false;
           isProcessing = false;
-          if (shouldBeListening) restartMicLoop();
+          if (shouldBeListening) restartMicLoop(900);
         };
 
         await currentAudio.play();
@@ -309,7 +320,7 @@
       // 2. Built-in Voice Fallback
       if (!synth) {
         isProcessing = false;
-        if (shouldBeListening) restartMicLoop();
+        if (shouldBeListening) restartMicLoop(900);
         return;
       }
 
@@ -324,28 +335,46 @@
 
       utterance.onend = () => {
         isProcessing = false;
-        if (shouldBeListening) restartMicLoop();
+        if (shouldBeListening) restartMicLoop(900);
       };
       utterance.onerror = () => {
         isProcessing = false;
-        if (shouldBeListening) restartMicLoop();
+        if (shouldBeListening) restartMicLoop(900);
       };
       
       synth.speak(utterance);
     }
 
-    function restartMicLoop() {
-      if (!SpeechRecognition || isJarvisTalking() || isListening) return;
+    function restartMicLoop(delay = 900) {
+      if (!SpeechRecognition || isJarvisTalking() || isListening || isRestartPending) return;
+      isRestartPending = true;
       clearTimeout(restartTimer);
+      clearTimeout(startWatchdog);
+
       restartTimer = setTimeout(() => {
-        if (!isListening && shouldBeListening && !isJarvisTalking()) {
-          if (recognition) {
-            try { recognition.abort(); } catch(e) {}
-          }
-          recognition = createRecognizer();
-          try { recognition.start(); } catch(e) {}
+        if (!shouldBeListening || isJarvisTalking() || isListening) {
+          isRestartPending = false;
+          return;
         }
-      }, 650);
+        if (recognition) {
+          try { recognition.abort(); } catch(e) {}
+        }
+        recognition = createRecognizer();
+        try {
+          recognition.start();
+          // Agar 1.8s mein onstart fire na ho toh dead session ko reset karke ek aur attempt karega
+          startWatchdog = setTimeout(() => {
+            if (!isListening && shouldBeListening && !isJarvisTalking()) {
+              try { recognition.abort(); } catch(e) {}
+              recognition = null;
+              isRestartPending = false;
+              restartMicLoop(400);
+            }
+          }, 1800);
+        } catch(e) {
+          isRestartPending = false;
+        }
+      }, delay);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -359,18 +388,19 @@
 
     function resetUI() {
       isProcessing = false;
+      isRestartPending = false;
       coreButton.className = "arc-reactor cursor-pointer w-56 h-56 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-    // Hidden Hardware Self-Heal Guard
+    // Hidden Hardware Self-Heal Guard (sirf tab jab koi timer pending na ho)
     setInterval(() => {
-      if (shouldBeListening && !isListening && !isJarvisTalking()) {
-        restartMicLoop();
+      if (shouldBeListening && !isListening && !isJarvisTalking() && !isRestartPending) {
+        restartMicLoop(600);
       }
-    }, 3500);
+    }, 4000);
 
     // Foreground Proactive Poke Heartbeat (15 mins)
     setInterval(async () => {
@@ -412,7 +442,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (shouldBeListening && !isJarvisTalking()) restartMicLoop();
+        if (shouldBeListening && !isJarvisTalking()) restartMicLoop(700);
         checkPendingSpeak();
       }
     });

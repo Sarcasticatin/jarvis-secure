@@ -67,14 +67,16 @@
     let recognition;
     const synth = window.speechSynthesis;
     let currentAudio = null;
-    let speakSafetyTimer = null;
-    let isSpeaking = false;
+    let isAudioPlaying = false;
     let isListening = false;
-    let isProcessing = false;
     let shouldBeListening = false; 
     let currentSpeechText = '';
     let silenceTimer = null;
     let conversationHistory = [];
+
+    function isJarvisTalking() {
+      return isAudioPlaying || (synth && synth.speaking);
+    }
 
     async function acquireWakeLock() {
       if ('wakeLock' in navigator) {
@@ -109,13 +111,13 @@
           else interimTranscript += event.results[i][0].transcript;
         }
         
-        currentSpeechText = (finalTranscript || interimTranscript).trim();
+        currentSpeechText = finalTranscript || interimTranscript;
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
           
           silenceTimer = setTimeout(() => {
-            if (currentSpeechText.length > 0 && !isProcessing) {
+            if (isListening && currentSpeechText.trim().length > 0) {
               stopMicPure();
               handleForceSubmit();
             }
@@ -124,21 +126,12 @@
       };
 
       recognition.onerror = (e) => {
-        isListening = false;
-        if (shouldBeListening && !isSpeaking && !isProcessing) {
-          restartMicLoop();
-        }
+        if (shouldBeListening) restartMicLoop();
       };
       
       recognition.onend = () => {
         isListening = false;
-        // Agar user ne bola tha aur silenceTimer fire hone se pehle mic band hua toh turant submit karo
-        if (currentSpeechText.trim().length > 0 && !isProcessing) {
-          clearTimeout(silenceTimer);
-          handleForceSubmit();
-          return;
-        }
-        if (shouldBeListening && !isSpeaking && !isProcessing && !(synth && synth.speaking)) {
+        if (shouldBeListening && !isJarvisTalking()) {
           restartMicLoop();
         }
       };
@@ -146,56 +139,38 @@
 
     function stopMicPure() {
       isListening = false;
-      try { recognition.abort(); } catch(e) {
-        try { recognition.stop(); } catch(e2) {}
-      }
+      try { recognition.stop(); } catch(e) {}
     }
 
     function handleForceSubmit() {
       clearTimeout(silenceTimer);
-      let textToSend = currentSpeechText.trim();
-      currentSpeechText = '';
-
+      let textToSend = currentSpeechText;
       if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
-        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace(/"$/, '').trim();
+        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
       }
 
-      if (textToSend.length > 0 && !isProcessing) {
+      if (textToSend && textToSend.trim().length > 0) {
         subtitleText.innerText = `You: "${textToSend}"`;
         processSpeech(textToSend);
-      } else if (shouldBeListening && !isSpeaking && !isProcessing) {
-        restartMicLoop();
-      }
-    }
-
-    function finishSpeakingAndResume() {
-      clearTimeout(speakSafetyTimer);
-      if (currentAudio) {
-        try { currentAudio.pause(); } catch(e) {}
-        currentAudio = null;
-      }
-      isSpeaking = false;
-      if (shouldBeListening) {
-        restartMicLoop();
       } else {
-        resetUI();
+        if (shouldBeListening) restartMicLoop();
       }
     }
 
     coreButton.addEventListener('click', () => {
       acquireWakeLock();
       
-      if (currentAudio || isSpeaking || (synth && synth.speaking)) {
+      if (isJarvisTalking()) {
+        if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+        isAudioPlaying = false;
         if (synth) synth.cancel();
         shouldBeListening = true;
-        finishSpeakingAndResume();
+        restartMicLoop();
         return;
       }
       
-      if (isListening || shouldBeListening) {
+      if (isListening) {
         shouldBeListening = false;
-        clearTimeout(silenceTimer);
-        currentSpeechText = '';
         stopMicPure();
         resetUI();
         return;
@@ -204,15 +179,12 @@
       shouldBeListening = true;
       restartMicLoop();
       
-      if (synth) {
-        const silentSeed = new SpeechSynthesisUtterance(' ');
-        silentSeed.volume = 0;
-        synth.speak(silentSeed);
-      }
+      const silentSeed = new SpeechSynthesisUtterance(' ');
+      silentSeed.volume = 0;
+      synth.speak(silentSeed);
     });
 
     async function processSpeech(text) {
-      isProcessing = true;
       updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
       conversationHistory.push({ role: 'user', content: text });
       if (conversationHistory.length > 15) conversationHistory.shift();
@@ -226,37 +198,28 @@
         
         if (!response.ok) throw new Error(`Status: ${response.status}`);
         const data = await response.json();
-        isProcessing = false;
         
         if (data.reply) {
           conversationHistory.push({ role: 'assistant', content: data.reply });
           speak(data.reply);
         } else {
-          if (shouldBeListening) restartMicLoop();
+          restartMicLoop();
         }
       } catch (err) {
-        isProcessing = false;
-        updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
-        if (shouldBeListening) restartMicLoop();
+        updateUI('idle', '⚠️', 'ERROR', `Error syncing data stream.`);
+        restartMicLoop();
       }
     }
 
     async function speak(responseText) {
       stopMicPure();
-      clearTimeout(speakSafetyTimer);
       if (synth) synth.cancel();
       if (currentAudio) { currentAudio.pause(); currentAudio = null; }
 
-      isSpeaking = true;
+      isAudioPlaying = true;
       updateUI('speaking', '🔊', 'JARVIS', responseText);
 
-      // Safety guard: agar browser audio event miss kare toh bhi max 12 sec baad mic wapas chalu ho
-      const maxDurationMs = Math.min(Math.max(responseText.length * 90, 4000), 15000);
-      speakSafetyTimer = setTimeout(() => {
-        if (isSpeaking) finishSpeakingAndResume();
-      }, maxDurationMs);
-
-      // 1. Pehle Cloud TTS (/api/speech -> ElevenLabs) try karega
+      // 1. Pehle Cloud TTS (/api/speech) try karega
       try {
         const res = await fetch('/api/speech', {
           method: 'POST',
@@ -264,7 +227,7 @@
           body: JSON.stringify({ text: responseText })
         });
 
-        if (!res.ok) throw new Error('Fallback to device voice');
+        if (!res.ok) throw new Error('Use browser voice');
 
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
@@ -272,54 +235,51 @@
 
         currentAudio.onended = () => {
           URL.revokeObjectURL(url);
-          finishSpeakingAndResume();
+          currentAudio = null;
+          isAudioPlaying = false;
+          if (shouldBeListening) restartMicLoop();
         };
         currentAudio.onerror = () => {
           URL.revokeObjectURL(url);
-          finishSpeakingAndResume();
+          currentAudio = null;
+          isAudioPlaying = false;
+          if (shouldBeListening) restartMicLoop();
         };
 
         await currentAudio.play();
         return;
       } catch (e) {
-        // 2. Fallback: Phone ki built-in British voice
-        if (!synth) {
-          finishSpeakingAndResume();
-          return;
-        }
-
-        const utterance = new SpeechSynthesisUtterance(responseText);
-        const voices = synth.getVoices();
-        let jarvisVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) || voices.find(v => v.lang.startsWith('en-GB'));
-        if (jarvisVoice) utterance.voice = jarvisVoice;
-        
-        utterance.volume = 1.0;
-        utterance.rate = 1.0;   
-        utterance.pitch = 0.95;  
-
-        utterance.onend = () => finishSpeakingAndResume();
-        utterance.onerror = () => finishSpeakingAndResume();
-        
-        synth.speak(utterance);
+        isAudioPlaying = false;
       }
+
+      // 2. Original Built-in Voice Fallback
+      if (!synth) return;
+      const utterance = new SpeechSynthesisUtterance(responseText);
+      const voices = synth.getVoices();
+      let jarvisVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) || voices.find(v => v.lang.startsWith('en-GB'));
+      if (jarvisVoice) utterance.voice = jarvisVoice;
+      
+      utterance.volume = 1.0;
+      utterance.rate = 1.0;   
+      utterance.pitch = 0.95;  
+
+      utterance.onend = () => {
+        if (shouldBeListening) restartMicLoop();
+      };
+      utterance.onerror = () => {
+        if (shouldBeListening) restartMicLoop();
+      };
+      
+      synth.speak(utterance);
     }
 
     function restartMicLoop() {
-      if (isSpeaking || isProcessing || (synth && synth.speaking)) return; 
+      if (isJarvisTalking()) return; 
       setTimeout(() => {
-        if (!isListening && shouldBeListening && !isSpeaking && !isProcessing) {
-          try { 
-            recognition.start(); 
-          } catch(e) {
-            // Agar iOS speech session busy ho toh 600ms baad dubara try karega
-            setTimeout(() => {
-              if (!isListening && shouldBeListening && !isSpeaking && !isProcessing) {
-                try { recognition.start(); } catch(e2) {}
-              }
-            }, 600);
-          }
+        if (!isListening && shouldBeListening) {
+          try { recognition.start(); } catch(e) {}
         }
-      }, 450);
+      }, 400);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -340,14 +300,14 @@
 
     // Hidden Hardware Self-Heal Guard
     setInterval(() => {
-      if (shouldBeListening && !isListening && !isSpeaking && !isProcessing && !(synth && synth.speaking)) {
+      if (shouldBeListening && !isListening && !isJarvisTalking()) {
         restartMicLoop();
       }
-    }, 2500);
+    }, 3000);
 
     // Foreground Proactive Poke Heartbeat (15 mins)
     setInterval(async () => {
-      if (!shouldBeListening || isSpeaking || isProcessing || (synth && synth.speaking) || isListening) return;
+      if (!shouldBeListening || isJarvisTalking() || isListening) return;
       
       try {
         const response = await fetch('/api/chat', {
@@ -369,7 +329,7 @@
 
     // Background Pending Speak Checker
     async function checkPendingSpeak() {
-      if (isSpeaking || isListening || isProcessing) return;
+      if (isJarvisTalking() || isListening) return;
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
@@ -388,7 +348,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (shouldBeListening && !isSpeaking && !isProcessing) restartMicLoop();
+        if (shouldBeListening) restartMicLoop();
         checkPendingSpeak();
       }
     });

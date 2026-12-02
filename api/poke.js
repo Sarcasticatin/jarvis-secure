@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS BACKGROUND POKE ENDPOINT — /api/poke.js (Gemini)
+//  JARVIS BACKGROUND POKE ENDPOINT — /api/poke.js (Auto-Model)
 // ═══════════════════════════════════════════════════════════
 
 export default async function handler(req, res) {
@@ -61,29 +61,34 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Gemini_Api_Key missing' });
     }
 
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
-      method:  'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model:       'gemini-2.5-flash',
-        max_tokens:  80,
-        temperature: 0.95,
-        messages: [
-          {
-            role: 'system',
-            content: `You are JARVIS, Atin's AI, initiating contact unprompted like a human companion.
+    const messages = [
+      {
+        role: 'system',
+        content: `You are JARVIS, Atin's AI, initiating contact unprompted like a human companion.
 TONE: ${emotion}.
 TOPIC: ${topic}.
 RULES: Reference something specific from memory. One sentence only. British accent. No markdown. No greeting preamble.
 MEMORY:\n${memSnippet || 'No prior context yet — check in with boss naturally.'}`
-          },
-          { role: 'user', content: '[JARVIS initiates unprompted]' }
-        ]
-      })
-    });
+      },
+      { role: 'user', content: '[JARVIS initiates unprompted]' }
+    ];
 
-    const data  = await r.json();
-    const speak = data.choices?.[0]?.message?.content?.trim() || null;
+    const candidates = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    let speak = null;
+
+    for (const modelName of candidates) {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+        method:  'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ model: modelName, max_tokens: 80, temperature: 0.95, messages })
+      });
+      if (r.ok) {
+        const data = await r.json();
+        speak = data.choices?.[0]?.message?.content?.trim() || null;
+        break;
+      }
+      if (r.status !== 404) break;
+    }
 
     if (speak) {
       await redisCmd(['SET',    'jarvis_pending_speak', speak]);

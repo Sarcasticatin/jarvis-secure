@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — chat.js (Gemini Auto-Model + Memory)
+//  JARVIS CORE BACKEND — chat.js (Multi-Model Fallback + Memory)
 // ═══════════════════════════════════════════════════════════
 
 export default async function handler(req, res) {
@@ -62,7 +62,7 @@ export default async function handler(req, res) {
     );
   }
 
-  // ── Google Gemini helper (Auto-Model Detection) ───────────
+  // ── Google Gemini helper (High-Demand Cascade Fallback) ───
   async function callGeminiModel(apiKey, modelName, messages, tools, temp) {
     const body = {
       model: modelName,
@@ -94,40 +94,49 @@ export default async function handler(req, res) {
       throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
     }
 
-    const candidates = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    // High demand (503/429) ya 404 aane par agle fast model par shift karega
+    const candidates = [
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+      'gemini-2.5-flash',
+      'gemini-2.0-flash-lite',
+      'gemini-flash-latest'
+    ];
     let lastRes = null;
 
     for (const modelName of candidates) {
       const res = await callGeminiModel(apiKey, modelName, messages, tools, temp);
       if (res.ok && res.data?.choices) return res.data;
       lastRes = res;
-      if (res.status !== 404) break;
+      // Sirf invalid API key (401/403) par loop roko, baaki par fallback try karo
+      if (res.status === 401 || res.status === 403) break;
     }
 
-    // Agar saare default names 404 dein toh API key se live model list fetch karo
-    if (lastRes?.status === 404) {
-      const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
-      const listData = await listRes.json().catch(() => ({}));
-      const validModel = (listData.models || []).find(m =>
-        (m.supportedGenerationMethods || []).includes('generateContent') &&
-        m.name.includes('flash') &&
-        !m.name.includes('tts') &&
-        !m.name.includes('audio') &&
-        !m.name.includes('image')
-      );
+    // Agar saare default names fail hon toh live model list se fallback uthao
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    const listData = await listRes.json().catch(() => ({}));
+    const validModels = (listData.models || []).filter(m =>
+      (m.supportedGenerationMethods || []).includes('generateContent') &&
+      m.name.includes('flash') &&
+      !m.name.includes('tts') &&
+      !m.name.includes('audio') &&
+      !m.name.includes('image')
+    );
 
-      if (validModel) {
-        const cleanName = validModel.name.replace('models/', '');
-        const retryRes = await callGeminiModel(apiKey, cleanName, messages, tools, temp);
-        if (retryRes.ok && retryRes.data?.choices) return retryRes.data;
-        lastRes = retryRes;
-      }
+    for (const m of validModels.slice(0, 3)) {
+      const cleanName = m.name.replace('models/', '');
+      if (candidates.includes(cleanName)) continue;
+      const retryRes = await callGeminiModel(apiKey, cleanName, messages, tools, temp);
+      if (retryRes.ok && retryRes.data?.choices) return retryRes.data;
+      lastRes = retryRes;
     }
 
     const errDetail = Array.isArray(lastRes?.data)
       ? lastRes.data[0]?.error?.message
       : lastRes?.data?.error?.message;
-    throw new Error(errDetail || `Gemini API Error: ${lastRes?.status || 'Unknown'}`);
+    const err = new Error(errDetail || `Gemini API Error: ${lastRes?.status || 'Unknown'}`);
+    err.status = lastRes?.status;
+    throw err;
   }
 
   try {
@@ -393,6 +402,9 @@ If asked to modify yourself or any file: always use modify_self or update_code t
 
   } catch (err) {
     console.error('JARVIS CORE FAULT:', err);
+    if (err.status === 503 || err.status === 429 || (err.message && err.message.includes('high demand'))) {
+      return res.status(200).json({ reply: 'My cognitive servers are experiencing brief traffic congestion, sir. Please repeat that.' });
+    }
     return res.status(500).json({ error: err.message });
   }
 }

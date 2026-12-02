@@ -1,8 +1,1 @@
-{
-  "crons": [
-    {
-      "path": "/api/poke",
-      "schedule": "*/15 * * * *"
-    }
-  ]
-}
+{}

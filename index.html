@@ -72,7 +72,8 @@
     const cmdForm = document.getElementById('cmdForm');
     const cmdInput = document.getElementById('cmdInput');
 
-    let recognition;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
     const synth = window.speechSynthesis;
     let currentAudio = null;
     let isAudioPlaying = false;
@@ -81,6 +82,7 @@
     let shouldBeListening = false; 
     let currentSpeechText = '';
     let silenceTimer = null;
+    let restartTimer = null;
     let conversationHistory = [];
 
     function isJarvisTalking() {
@@ -97,14 +99,14 @@
       }
     }
 
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      recognition = new SpeechRecognition();
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
+    function createRecognizer() {
+      if (!SpeechRecognition) return null;
+      const rec = new SpeechRecognition();
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.lang = 'en-US';
 
-      recognition.onstart = () => {
+      rec.onstart = () => {
         if (isJarvisTalking()) return;
         isListening = true;
         currentSpeechText = '';
@@ -112,7 +114,7 @@
         acquireWakeLock();
       };
 
-      recognition.onresult = (event) => {
+      rec.onresult = (event) => {
         if (isProcessing) return;
         let interimTranscript = '';
         let finalTranscript = '';
@@ -136,17 +138,20 @@
         }
       };
 
-      recognition.onerror = (e) => {
+      rec.onerror = (e) => {
         isListening = false;
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           shouldBeListening = false;
           updateUI('idle', '⚠️', 'MIC BLOCKED', 'Check iPhone Safari mic permission.');
           return;
         }
+        if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          subtitleText.innerText = `Mic fault: ${e.error}`;
+        }
         if (shouldBeListening && !isJarvisTalking()) restartMicLoop();
       };
       
-      recognition.onend = () => {
+      rec.onend = () => {
         isListening = false;
         if (!isProcessing && currentSpeechText.length > 0) {
           handleForceSubmit();
@@ -156,11 +161,19 @@
           restartMicLoop();
         }
       };
+
+      return rec;
     }
 
     function stopMicPure() {
       isListening = false;
-      try { recognition.stop(); } catch(e) {}
+      clearTimeout(restartTimer);
+      if (recognition) {
+        try { recognition.abort(); } catch(e) {
+          try { recognition.stop(); } catch(e2) {}
+        }
+        recognition = null;
+      }
     }
 
     function handleForceSubmit() {
@@ -322,12 +335,17 @@
     }
 
     function restartMicLoop() {
-      if (!recognition || isJarvisTalking()) return; 
-      setTimeout(() => {
+      if (!SpeechRecognition || isJarvisTalking() || isListening) return;
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
         if (!isListening && shouldBeListening && !isJarvisTalking()) {
+          if (recognition) {
+            try { recognition.abort(); } catch(e) {}
+          }
+          recognition = createRecognizer();
           try { recognition.start(); } catch(e) {}
         }
-      }, 450);
+      }, 650);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -352,7 +370,7 @@
       if (shouldBeListening && !isListening && !isJarvisTalking()) {
         restartMicLoop();
       }
-    }, 3000);
+    }, 3500);
 
     // Foreground Proactive Poke Heartbeat (15 mins)
     setInterval(async () => {

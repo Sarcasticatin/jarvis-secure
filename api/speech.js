@@ -1,16 +1,50 @@
 export default async function handler(req, res) {
-
   if (req.method !== "POST") {
-    return res.status(405).json({
-      error: "Method not allowed"
-    });
+    return res.status(405).json({ error: "Method not allowed" });
   }
 
-  try {
+  const text = req.body?.text;
+  if (!text) {
+    return res.status(400).json({ error: "Text is required" });
+  }
 
-    const response = await fetch(
-      "https://api.openai.com/v1/audio/speech",
-      {
+  // 1. Pehle ElevenLabs try karega
+  if (process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_VOICE_ID) {
+    try {
+      const elRes = await fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${process.env.ELEVENLABS_VOICE_ID}`,
+        {
+          method: "POST",
+          headers: {
+            "xi-api-key": process.env.ELEVENLABS_API_KEY,
+            "Content-Type": "application/json",
+            "Accept": "audio/mpeg"
+          },
+          body: JSON.stringify({
+            text,
+            model_id: "eleven_multilingual_v2",
+            voice_settings: {
+              stability: 0.5,
+              similarity_boost: 0.75
+            }
+          })
+        }
+      );
+
+      if (elRes.ok) {
+        const audioBuffer = Buffer.from(await elRes.arrayBuffer());
+        res.setHeader("Content-Type", "audio/mpeg");
+        return res.send(audioBuffer);
+      }
+    } catch (err) {
+      console.warn("ElevenLabs skipped:", err.message);
+    }
+  }
+
+  // 2. Fallback: OpenAI TTS try karega
+  if (process.env.OPENAI_API_KEY) {
+    try {
+      const oaRes = await fetch("https://api.openai.com/v1/audio/speech", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
@@ -19,38 +53,21 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           model: "gpt-4o-mini-tts",
           voice: "sage",
-          input: req.body.text,
+          input: text,
           response_format: "mp3"
         })
-      }
-    );
-
-    if (!response.ok) {
-
-      const error = await response.text();
-
-      return res.status(response.status).json({
-        error
       });
+
+      if (oaRes.ok) {
+        const audioBuffer = Buffer.from(await oaRes.arrayBuffer());
+        res.setHeader("Content-Type", "audio/mpeg");
+        return res.send(audioBuffer);
+      }
+    } catch (err) {
+      console.warn("OpenAI TTS skipped:", err.message);
     }
-
-    const audioBuffer =
-      Buffer.from(
-        await response.arrayBuffer()
-      );
-
-    res.setHeader(
-      "Content-Type",
-      "audio/mpeg"
-    );
-
-    res.send(audioBuffer);
-
-  } catch (err) {
-
-    return res.status(500).json({
-      error: err.message
-    });
-
   }
+
+  // 3. Dono fail hone par device/browser ki built-in voice chalegi
+  return res.status(503).json({ error: "Cloud TTS unavailable, falling back to device voice." });
 }

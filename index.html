@@ -8,18 +8,18 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="JARVIS">
   <link rel="manifest" href="/manifest.json">
-  
+
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background-color: #000; color: #22d3ee; font-family: monospace; margin: 0; }
     .arc-reactor { transition: all 0.5s ease; }
-    
+
     @keyframes pulse-glow {
       0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
       50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
     }
     @keyframes spin-dashed { to { transform: rotate(360deg); } }
-    
+
     .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
     .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
     .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
@@ -28,7 +28,7 @@
 <body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
 
   <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
-    
+
     <div class="text-center w-full">
       <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL ACTIVATED</div>
       <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS MAIN CORE</h1>
@@ -65,21 +65,23 @@
     const subtitleText = document.getElementById('subtitleText');
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const synth = window.speechSynthesis || null;
+
     let recognition = null;
-    const synth = window.speechSynthesis;
     let currentAudio = null;
-    let isAudioPlaying = false;
+    let isSpeaking = false;
     let isListening = false;
     let isProcessing = false;
     let shouldBeListening = false;
-    let isRestartScheduled = false;
+
     let currentSpeechText = '';
     let silenceTimer = null;
     let restartTimer = null;
+    let speakDoneTimer = null;
     let conversationHistory = [];
 
-    function isJarvisBusyOrTalking() {
-      return isAudioPlaying || isProcessing || (synth && synth.speaking);
+    function isBusy() {
+      return isSpeaking || isProcessing;
     }
 
     async function acquireWakeLock() {
@@ -92,7 +94,48 @@
       }
     }
 
-    function createRecognizer() {
+    function clearAllTimers() {
+      clearTimeout(silenceTimer);
+      clearTimeout(restartTimer);
+      clearTimeout(speakDoneTimer);
+    }
+
+    function stopMic() {
+      isListening = false;
+      clearTimeout(silenceTimer);
+      if (recognition) {
+        const r = recognition;
+        recognition = null;
+        try { r.abort(); } catch (e) {}
+      }
+    }
+
+    function stopSpeech() {
+      clearTimeout(speakDoneTimer);
+      if (currentAudio) {
+        try {
+          currentAudio.pause();
+          currentAudio.src = '';
+        } catch (e) {}
+        currentAudio = null;
+      }
+      if (synth) {
+        try { synth.cancel(); } catch (e) {}
+      }
+      isSpeaking = false;
+    }
+
+    function finishSpeakCycle() {
+      stopSpeech();
+      isProcessing = false;
+      if (shouldBeListening) {
+        scheduleMicStart(700);
+      } else {
+        resetUI();
+      }
+    }
+
+    function createRecognition() {
       if (!SpeechRecognition) return null;
       const rec = new SpeechRecognition();
       rec.continuous = false;
@@ -100,9 +143,8 @@
       rec.lang = 'en-US';
 
       rec.onstart = () => {
-        isRestartScheduled = false;
-        if (isJarvisBusyOrTalking() || !shouldBeListening) {
-          try { rec.stop(); } catch(e) {}
+        if (isBusy() || !shouldBeListening) {
+          try { rec.abort(); } catch (e) {}
           return;
         }
         isListening = true;
@@ -113,245 +155,209 @@
 
       rec.onresult = (event) => {
         if (isProcessing) return;
-        let interimTranscript = '';
-        let finalTranscript = '';
-
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
-          else interimTranscript += event.results[i][0].transcript;
+        let interim = '';
+        let final = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) final += event.results[i][0].transcript;
+          else interim += event.results[i][0].transcript;
         }
-
-        currentSpeechText = (finalTranscript || interimTranscript).trim();
+        currentSpeechText = (final || interim).trim();
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
-
           silenceTimer = setTimeout(() => {
             if (!isProcessing && currentSpeechText.length > 0) {
-              stopMicPure();
-              handleForceSubmit();
+              submitSpokenText();
             }
           }, 1100);
         }
       };
 
-      rec.onerror = (e) => {
+      rec.onerror = (event) => {
         isListening = false;
-        isRestartScheduled = false;
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           shouldBeListening = false;
-          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Check iPhone Safari mic permission.');
+          clearAllTimers();
+          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Enable microphone permission in Safari.');
           return;
         }
-        if (shouldBeListening && !isJarvisBusyOrTalking()) {
-          restartMicLoop(1000);
+        if (shouldBeListening && !isBusy()) {
+          scheduleMicStart(900);
         }
       };
 
       rec.onend = () => {
         isListening = false;
-        isRestartScheduled = false;
         if (!isProcessing && currentSpeechText.length > 0) {
-          handleForceSubmit();
+          submitSpokenText();
           return;
         }
-        if (shouldBeListening && !isJarvisBusyOrTalking()) {
-          restartMicLoop(1000);
+        if (shouldBeListening && !isBusy()) {
+          scheduleMicStart(800);
         }
       };
 
       return rec;
     }
 
-    function stopMicPure() {
-      isListening = false;
-      isRestartScheduled = false;
-      clearTimeout(silenceTimer);
+    function scheduleMicStart(delayMs = 800) {
       clearTimeout(restartTimer);
-      if (recognition) {
-        const oldRec = recognition;
-        recognition = null;
-        try { oldRec.stop(); } catch(e) {}
-      }
+      if (!SpeechRecognition || !shouldBeListening || isBusy()) return;
+
+      restartTimer = setTimeout(() => {
+        if (!shouldBeListening || isBusy() || isListening) return;
+        if (recognition) {
+          const old = recognition;
+          recognition = null;
+          try { old.abort(); } catch (e) {}
+        }
+        recognition = createRecognition();
+        try {
+          recognition.start();
+        } catch (e) {
+          if (shouldBeListening && !isBusy()) {
+            scheduleMicStart(1200);
+          }
+        }
+      }, delayMs);
     }
 
-    function handleForceSubmit() {
+    function submitSpokenText() {
       clearTimeout(silenceTimer);
-      if (isProcessing) return;
-      const textToSend = currentSpeechText.trim();
+      const text = currentSpeechText.trim();
       currentSpeechText = '';
+      stopMic();
 
-      if (textToSend.length > 0) {
-        subtitleText.innerText = `You: "${textToSend}"`;
-        processSpeech(textToSend);
-      } else if (shouldBeListening && !isJarvisBusyOrTalking()) {
-        restartMicLoop(800);
+      if (!text) {
+        if (shouldBeListening && !isBusy()) scheduleMicStart(700);
+        return;
       }
+
+      subtitleText.innerText = `You: "${text}"`;
+      processCommand(text);
     }
 
     coreButton.addEventListener('click', () => {
       acquireWakeLock();
 
-      if (isJarvisBusyOrTalking()) {
-        if (currentAudio) {
-          try { currentAudio.pause(); } catch(e) {}
-          currentAudio = null;
-        }
-        isAudioPlaying = false;
-        isProcessing = false;
-        if (synth) synth.cancel();
+      if (isSpeaking) {
         shouldBeListening = true;
-        restartMicLoop(500);
+        finishSpeakCycle();
         return;
       }
 
-      if (isListening || shouldBeListening) {
+      if (isProcessing) {
+        return;
+      }
+
+      if (shouldBeListening || isListening) {
         shouldBeListening = false;
         currentSpeechText = '';
-        stopMicPure();
+        clearAllTimers();
+        stopMic();
         resetUI();
         return;
       }
 
       shouldBeListening = true;
-      restartMicLoop(300);
-
       if (synth) {
-        const silentSeed = new SpeechSynthesisUtterance(' ');
-        silentSeed.volume = 0;
-        synth.speak(silentSeed);
+        try {
+          const seed = new SpeechSynthesisUtterance(' ');
+          seed.volume = 0;
+          synth.speak(seed);
+        } catch (e) {}
       }
+      scheduleMicStart(250);
     });
 
-    async function processSpeech(text) {
+    async function processCommand(text) {
       isProcessing = true;
-      stopMicPure();
+      stopMic();
       updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
+
       conversationHistory.push({ role: 'user', content: text });
       if (conversationHistory.length > 15) conversationHistory.shift();
 
       try {
-        const response = await fetch('/api/chat', {
+        const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ history: conversationHistory })
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const reply = (data.reply || '').trim();
 
-        if (!response.ok) throw new Error(`Status: ${response.status}`);
-        const data = await response.json();
-
-        if (data.reply) {
-          conversationHistory.push({ role: 'assistant', content: data.reply });
-          speak(data.reply);
+        if (reply) {
+          conversationHistory.push({ role: 'assistant', content: reply });
+          await speak(reply);
         } else {
           isProcessing = false;
-          if (shouldBeListening) restartMicLoop(1000);
+          if (shouldBeListening) scheduleMicStart(800);
         }
       } catch (err) {
         isProcessing = false;
         updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
-        if (shouldBeListening) restartMicLoop(1200);
+        if (shouldBeListening) scheduleMicStart(1200);
       }
     }
 
-    async function speak(responseText) {
-      stopMicPure();
-      if (synth) synth.cancel();
-      if (currentAudio) {
-        try { currentAudio.pause(); } catch(e) {}
-        currentAudio = null;
-      }
+    async function speak(text) {
+      stopMic();
+      stopSpeech();
+      isSpeaking = true;
+      updateUI('speaking', '🔊', 'JARVIS', text);
 
-      isAudioPlaying = true;
-      updateUI('speaking', '🔊', 'JARVIS', responseText);
+      // Guaranteed safety timer so iOS speechSynthesis can never freeze the loop
+      const estimatedMs = Math.min(Math.max(text.length * 85, 3500), 14000);
+      speakDoneTimer = setTimeout(() => {
+        if (isSpeaking) finishSpeakCycle();
+      }, estimatedMs);
 
-      // 1. Cloud TTS (/api/speech)
       try {
         const res = await fetch('/api/speech', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: responseText })
+          body: JSON.stringify({ text })
         });
 
-        if (!res.ok) throw new Error('Use browser voice');
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          currentAudio = new Audio(url);
+          currentAudio.onended = () => {
+            URL.revokeObjectURL(url);
+            finishSpeakCycle();
+          };
+          currentAudio.onerror = () => {
+            URL.revokeObjectURL(url);
+            finishSpeakCycle();
+          };
+          await currentAudio.play();
+          return;
+        }
+      } catch (e) {}
 
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        currentAudio = new Audio(url);
-
-        currentAudio.onended = () => {
-          URL.revokeObjectURL(url);
-          currentAudio = null;
-          isAudioPlaying = false;
-          isProcessing = false;
-          if (shouldBeListening) restartMicLoop(1000);
-        };
-        currentAudio.onerror = () => {
-          URL.revokeObjectURL(url);
-          currentAudio = null;
-          isAudioPlaying = false;
-          isProcessing = false;
-          if (shouldBeListening) restartMicLoop(1000);
-        };
-
-        await currentAudio.play();
-        return;
-      } catch (e) {
-        isAudioPlaying = false;
-      }
-
-      // 2. Built-in Voice Fallback
       if (!synth) {
-        isProcessing = false;
-        if (shouldBeListening) restartMicLoop(1000);
+        finishSpeakCycle();
         return;
       }
 
-      const utterance = new SpeechSynthesisUtterance(responseText);
-      const voices = synth.getVoices();
-      let jarvisVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) || voices.find(v => v.lang.startsWith('en-GB'));
-      if (jarvisVoice) utterance.voice = jarvisVoice;
-
-      utterance.volume = 1.0;
-      utterance.rate = 1.0;
-      utterance.pitch = 0.95;
-
-      utterance.onend = () => {
-        isProcessing = false;
-        if (shouldBeListening) restartMicLoop(1000);
-      };
-      utterance.onerror = () => {
-        isProcessing = false;
-        if (shouldBeListening) restartMicLoop(1000);
-      };
-
-      synth.speak(utterance);
-    }
-
-    function restartMicLoop(delay = 1000) {
-      if (!SpeechRecognition || isJarvisBusyOrTalking() || isListening || isRestartScheduled) return;
-      isRestartScheduled = true;
-      clearTimeout(restartTimer);
-
-      restartTimer = setTimeout(() => {
-        isRestartScheduled = false;
-        if (!shouldBeListening || isJarvisBusyOrTalking() || isListening) return;
-
-        if (recognition) {
-          const oldRec = recognition;
-          recognition = null;
-          try { oldRec.stop(); } catch(e) {}
-        }
-
-        recognition = createRecognizer();
-        try {
-          recognition.start();
-        } catch(e) {
-          if (shouldBeListening && !isJarvisBusyOrTalking()) {
-            restartMicLoop(1200);
-          }
-        }
-      }, delay);
+      try {
+        const utter = new SpeechSynthesisUtterance(text);
+        const voices = synth.getVoices();
+        const gbVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel')))
+                     || voices.find(v => v.lang.startsWith('en-GB'));
+        if (gbVoice) utter.voice = gbVoice;
+        utter.volume = 1.0;
+        utter.rate = 1.0;
+        utter.pitch = 0.95;
+        utter.onend = () => finishSpeakCycle();
+        utter.onerror = () => finishSpeakCycle();
+        synth.speak(utter);
+      } catch (e) {
+        finishSpeakCycle();
+      }
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -359,61 +365,66 @@
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
-      if (statusClass === 'speaking') subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
-      else subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
+      if (statusClass === 'speaking') {
+        subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
+      } else {
+        subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
+      }
     }
 
     function resetUI() {
       isProcessing = false;
-      isAudioPlaying = false;
-      isRestartScheduled = false;
+      isSpeaking = false;
+      isListening = false;
       coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
+      subtitleText.innerText = 'SYSTEM STANDBY';
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-    // Foreground Proactive Poke Heartbeat (15 mins)
+    // Foreground poke every 15 mins
     setInterval(async () => {
-      if (!shouldBeListening || isJarvisBusyOrTalking() || isListening) return;
+      if (!shouldBeListening || isBusy() || isListening) return;
       try {
-        const response = await fetch('/api/chat', {
+        const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ type: 'poke', history: conversationHistory })
         });
-        if (!response.ok) return;
-        const data = await response.json();
+        if (!res.ok) return;
+        const data = await res.json();
         if (data.speak && data.speak.trim().length > 0) {
           conversationHistory.push({ role: 'assistant', content: data.speak });
           if (conversationHistory.length > 15) conversationHistory.shift();
-          speak(data.speak);
+          await speak(data.speak);
         }
-      } catch (err) {}
+      } catch (e) {}
     }, 900000);
 
-    // Background Pending Speak Checker
+    // Background pending speak check
     async function checkPendingSpeak() {
-      if (isJarvisBusyOrTalking() || isListening) return;
+      if (isBusy() || isListening) return;
       try {
-        const response = await fetch('/api/chat', {
+        const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ type: 'check_pending_speak' })
         });
-        if (!response.ok) return;
-        const data = await response.json();
+        if (!res.ok) return;
+        const data = await res.json();
         if (data.speak && data.speak.trim().length > 0) {
           conversationHistory.push({ role: 'assistant', content: data.speak });
           if (conversationHistory.length > 15) conversationHistory.shift();
-          speak(data.speak);
+          await speak(data.speak);
         }
-      } catch (err) {}
+      } catch (e) {}
     }
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (shouldBeListening && !isJarvisBusyOrTalking()) restartMicLoop(900);
+        acquireWakeLock();
+        if (shouldBeListening && !isBusy()) scheduleMicStart(700);
         checkPendingSpeak();
       }
     });

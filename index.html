@@ -76,13 +76,8 @@
 
     let currentSpeechText = '';
     let silenceTimer = null;
-    let restartTimer = null;
     let speakDoneTimer = null;
     let conversationHistory = [];
-
-    function isBusy() {
-      return isSpeaking || isProcessing;
-    }
 
     async function acquireWakeLock() {
       if ('wakeLock' in navigator) {
@@ -92,12 +87,6 @@
           wlStatus.className = "text-green-400 font-bold animate-pulse";
         } catch (err) {}
       }
-    }
-
-    function clearAllTimers() {
-      clearTimeout(silenceTimer);
-      clearTimeout(restartTimer);
-      clearTimeout(speakDoneTimer);
     }
 
     function stopMic() {
@@ -125,29 +114,25 @@
       isSpeaking = false;
     }
 
-    function finishSpeakCycle() {
+    function onSpeechFinished() {
       stopSpeech();
       isProcessing = false;
-      if (shouldBeListening) {
-        scheduleMicStart(700);
-      } else {
-        resetUI();
-      }
+      shouldBeListening = false;
+      updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core for next command, sir.');
     }
 
-    function createRecognition() {
-      if (!SpeechRecognition) return null;
+    function startListeningNow() {
+      if (!SpeechRecognition || isSpeaking || isProcessing) return;
+      stopMic();
+
       const rec = new SpeechRecognition();
       rec.continuous = false;
       rec.interimResults = true;
       rec.lang = 'en-US';
 
       rec.onstart = () => {
-        if (isBusy() || !shouldBeListening) {
-          try { rec.abort(); } catch (e) {}
-          return;
-        }
         isListening = true;
+        shouldBeListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
         acquireWakeLock();
@@ -175,14 +160,11 @@
 
       rec.onerror = (event) => {
         isListening = false;
+        shouldBeListening = false;
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          shouldBeListening = false;
-          clearAllTimers();
           updateUI('idle', '⚠️', 'MIC BLOCKED', 'Enable microphone permission in Safari.');
-          return;
-        }
-        if (shouldBeListening && !isBusy()) {
-          scheduleMicStart(900);
+        } else {
+          updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
         }
       };
 
@@ -192,34 +174,20 @@
           submitSpokenText();
           return;
         }
-        if (shouldBeListening && !isBusy()) {
-          scheduleMicStart(800);
+        if (!isSpeaking && !isProcessing) {
+          shouldBeListening = false;
+          updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
         }
       };
 
-      return rec;
-    }
-
-    function scheduleMicStart(delayMs = 800) {
-      clearTimeout(restartTimer);
-      if (!SpeechRecognition || !shouldBeListening || isBusy()) return;
-
-      restartTimer = setTimeout(() => {
-        if (!shouldBeListening || isBusy() || isListening) return;
-        if (recognition) {
-          const old = recognition;
-          recognition = null;
-          try { old.abort(); } catch (e) {}
-        }
-        recognition = createRecognition();
-        try {
-          recognition.start();
-        } catch (e) {
-          if (shouldBeListening && !isBusy()) {
-            scheduleMicStart(1200);
-          }
-        }
-      }, delayMs);
+      recognition = rec;
+      try {
+        rec.start();
+      } catch (e) {
+        isListening = false;
+        shouldBeListening = false;
+        updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
+      }
     }
 
     function submitSpokenText() {
@@ -229,7 +197,8 @@
       stopMic();
 
       if (!text) {
-        if (shouldBeListening && !isBusy()) scheduleMicStart(700);
+        shouldBeListening = false;
+        updateUI('idle', '🎙️', 'TAP TO SPEAK', 'Tap core to speak, sir.');
         return;
       }
 
@@ -241,25 +210,20 @@
       acquireWakeLock();
 
       if (isSpeaking) {
-        shouldBeListening = true;
-        finishSpeakCycle();
+        onSpeechFinished();
         return;
       }
 
-      if (isProcessing) {
-        return;
-      }
+      if (isProcessing) return;
 
-      if (shouldBeListening || isListening) {
+      if (isListening || shouldBeListening) {
         shouldBeListening = false;
         currentSpeechText = '';
-        clearAllTimers();
         stopMic();
         resetUI();
         return;
       }
 
-      shouldBeListening = true;
       if (synth) {
         try {
           const seed = new SpeechSynthesisUtterance(' ');
@@ -267,7 +231,8 @@
           synth.speak(seed);
         } catch (e) {}
       }
-      scheduleMicStart(250);
+
+      startListeningNow();
     });
 
     async function processCommand(text) {
@@ -292,13 +257,12 @@
           conversationHistory.push({ role: 'assistant', content: reply });
           await speak(reply);
         } else {
-          isProcessing = false;
-          if (shouldBeListening) scheduleMicStart(800);
+          onSpeechFinished();
         }
       } catch (err) {
         isProcessing = false;
+        shouldBeListening = false;
         updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
-        if (shouldBeListening) scheduleMicStart(1200);
       }
     }
 
@@ -308,10 +272,9 @@
       isSpeaking = true;
       updateUI('speaking', '🔊', 'JARVIS', text);
 
-      // Guaranteed safety timer so iOS speechSynthesis can never freeze the loop
       const estimatedMs = Math.min(Math.max(text.length * 85, 3500), 14000);
       speakDoneTimer = setTimeout(() => {
-        if (isSpeaking) finishSpeakCycle();
+        if (isSpeaking) onSpeechFinished();
       }, estimatedMs);
 
       try {
@@ -327,11 +290,11 @@
           currentAudio = new Audio(url);
           currentAudio.onended = () => {
             URL.revokeObjectURL(url);
-            finishSpeakCycle();
+            onSpeechFinished();
           };
           currentAudio.onerror = () => {
             URL.revokeObjectURL(url);
-            finishSpeakCycle();
+            onSpeechFinished();
           };
           await currentAudio.play();
           return;
@@ -339,7 +302,7 @@
       } catch (e) {}
 
       if (!synth) {
-        finishSpeakCycle();
+        onSpeechFinished();
         return;
       }
 
@@ -352,11 +315,11 @@
         utter.volume = 1.0;
         utter.rate = 1.0;
         utter.pitch = 0.95;
-        utter.onend = () => finishSpeakCycle();
-        utter.onerror = () => finishSpeakCycle();
+        utter.onend = () => onSpeechFinished();
+        utter.onerror = () => onSpeechFinished();
         synth.speak(utter);
       } catch (e) {
-        finishSpeakCycle();
+        onSpeechFinished();
       }
     }
 
@@ -376,16 +339,17 @@
       isProcessing = false;
       isSpeaking = false;
       isListening = false;
+      shouldBeListening = false;
       coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
       coreIcon.innerText = '🎙️';
-      coreStatusText.innerText = 'TAP TO WAKE';
+      coreStatusText.innerText = 'TAP TO START';
       subtitleText.innerText = 'SYSTEM STANDBY';
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-    // Foreground poke every 15 mins
+    // Foreground poke every 15 mins when idle
     setInterval(async () => {
-      if (!shouldBeListening || isBusy() || isListening) return;
+      if (isSpeaking || isProcessing || isListening) return;
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -402,9 +366,9 @@
       } catch (e) {}
     }, 900000);
 
-    // Background pending speak check
+    // Background pending speak check on open/restore
     async function checkPendingSpeak() {
-      if (isBusy() || isListening) return;
+      if (isSpeaking || isProcessing || isListening) return;
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -424,7 +388,6 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         acquireWakeLock();
-        if (shouldBeListening && !isBusy()) scheduleMicStart(700);
         checkPendingSpeak();
       }
     });

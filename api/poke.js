@@ -1,12 +1,17 @@
+// ═══════════════════════════════════════════════════════════
+//  JARVIS BACKGROUND POKE ENDPOINT — /api/poke.js (Gemini)
+// ═══════════════════════════════════════════════════════════
+
 export default async function handler(req, res) {
-  const authHeader = req.headers['authorization'];
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    if (req.headers['x-vercel-cron'] !== '1') {
+  const secret = process.env.CRON_SECRET;
+  if (secret) {
+    const authHeader = req.headers['authorization'];
+    const queryKey   = req.query?.key;
+    if (authHeader !== `Bearer ${secret}` && queryKey !== secret && req.headers['x-vercel-cron'] !== '1') {
       return res.status(401).json({ error: 'Unauthorized' });
     }
   }
 
-  // ── FAIL-SAFE REDIS HELPER ──────────────────────────────
   async function redisCmd(cmd) {
     try {
       if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -21,7 +26,6 @@ export default async function handler(req, res) {
       const data = await r.json();
       return data.result;
     } catch (err) {
-      console.warn('Poke Redis Bypass:', err.message);
       return null;
     }
   }
@@ -40,7 +44,7 @@ export default async function handler(req, res) {
       .map(m => `${m.role === 'user' ? 'Boss' : 'JARVIS'}: ${m.content}`)
       .join('\n');
 
-    const topics   = [
+    const topics = [
       'a project I previously helped with',
       'an unsolicited tech opinion',
       "checking in on boss's wellbeing",
@@ -52,21 +56,26 @@ export default async function handler(req, res) {
     const topic    = topics[Math.floor(Math.random()   * topics.length)];
     const emotion  = emotions[Math.floor(Math.random() * emotions.length)];
 
-    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+    const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(500).json({ error: 'Gemini_Api_Key missing' });
+    }
+
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
       method:  'POST',
-      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model:       'gpt-4o-mini',
+        model:       'gemini-2.5-flash',
         max_tokens:  80,
         temperature: 0.95,
         messages: [
           {
             role: 'system',
-            content: `You are JARVIS, Atin's AI, initiating contact unprompted.
+            content: `You are JARVIS, Atin's AI, initiating contact unprompted like a human companion.
 TONE: ${emotion}.
 TOPIC: ${topic}.
 RULES: Reference something specific from memory. One sentence only. British accent. No markdown. No greeting preamble.
-MEMORY:\n${memSnippet || 'No prior context yet — introduce yourself briefly.'}`
+MEMORY:\n${memSnippet || 'No prior context yet — check in with boss naturally.'}`
           },
           { role: 'user', content: '[JARVIS initiates unprompted]' }
         ]

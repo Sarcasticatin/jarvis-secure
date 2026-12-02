@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS BACKGROUND POKE ENDPOINT — /api/poke.js (Auto-Model)
+//  JARVIS BACKGROUND POKE ENDPOINT — /api/poke.js (Cascade)
 // ═══════════════════════════════════════════════════════════
 
 export default async function handler(req, res) {
@@ -73,7 +73,13 @@ MEMORY:\n${memSnippet || 'No prior context yet — check in with boss naturally.
       { role: 'user', content: '[JARVIS initiates unprompted]' }
     ];
 
-    const candidates = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    const candidates = [
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+      'gemini-2.5-flash',
+      'gemini-2.0-flash-lite',
+      'gemini-flash-latest'
+    ];
     let speak = null;
 
     for (const modelName of candidates) {
@@ -87,7 +93,7 @@ MEMORY:\n${memSnippet || 'No prior context yet — check in with boss naturally.
         speak = data.choices?.[0]?.message?.content?.trim() || null;
         break;
       }
-      if (r.status !== 404) break;
+      if (r.status === 401 || r.status === 403) break;
     }
 
     if (speak) {

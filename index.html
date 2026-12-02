@@ -27,7 +27,7 @@
 </head>
 <body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
 
-  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-8 gap-6 relative z-10">
+  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
     
     <div class="text-center w-full">
       <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL ACTIVATED</div>
@@ -35,26 +35,20 @@
       <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
     </div>
 
-    <div id="coreButton" class="arc-reactor cursor-pointer w-56 h-56 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
-      <div id="innerRing" class="w-44 h-44 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
-        <div class="w-32 h-32 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-3">
-          <span id="coreIcon" class="text-2xl mb-1">🎙️</span>
+    <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
+      <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
+        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
+          <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
           <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO START</span>
         </div>
       </div>
     </div>
 
-    <div class="w-full text-center max-h-20 overflow-y-auto px-2">
+    <div class="w-full text-center max-h-24 overflow-y-auto px-4">
       <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
     </div>
 
-    <form id="cmdForm" class="w-full flex gap-2">
-      <input id="cmdInput" type="text" placeholder="Type command..." autocomplete="off"
-        class="flex-1 bg-zinc-950 border border-cyan-500/30 rounded px-3 py-1.5 text-xs text-cyan-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-400" />
-      <button type="submit" class="px-3 py-1.5 border border-cyan-500/40 rounded text-[10px] tracking-widest text-cyan-300">SEND</button>
-    </form>
-
-    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-3 px-2">
+    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
       <div>CORE: HYBRID V3 🧠</div>
@@ -69,8 +63,6 @@
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
     const subtitleText = document.getElementById('subtitleText');
-    const cmdForm = document.getElementById('cmdForm');
-    const cmdInput = document.getElementById('cmdInput');
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
@@ -80,14 +72,13 @@
     let isListening = false;
     let isProcessing = false;
     let shouldBeListening = false;
-    let isRestartPending = false;
+    let isRestartScheduled = false;
     let currentSpeechText = '';
     let silenceTimer = null;
     let restartTimer = null;
-    let startWatchdog = null;
     let conversationHistory = [];
 
-    function isJarvisTalking() {
+    function isJarvisBusyOrTalking() {
       return isAudioPlaying || isProcessing || (synth && synth.speaking);
     }
 
@@ -109,10 +100,9 @@
       rec.lang = 'en-US';
 
       rec.onstart = () => {
-        clearTimeout(startWatchdog);
-        isRestartPending = false;
-        if (isJarvisTalking() || !shouldBeListening) {
-          try { rec.abort(); } catch(e) {}
+        isRestartScheduled = false;
+        if (isJarvisBusyOrTalking() || !shouldBeListening) {
+          try { rec.stop(); } catch(e) {}
           return;
         }
         isListening = true;
@@ -125,17 +115,17 @@
         if (isProcessing) return;
         let interimTranscript = '';
         let finalTranscript = '';
-        
+
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
           else interimTranscript += event.results[i][0].transcript;
         }
-        
+
         currentSpeechText = (finalTranscript || interimTranscript).trim();
         if (currentSpeechText) {
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
-          
+
           silenceTimer = setTimeout(() => {
             if (!isProcessing && currentSpeechText.length > 0) {
               stopMicPure();
@@ -146,29 +136,27 @@
       };
 
       rec.onerror = (e) => {
-        clearTimeout(startWatchdog);
-        isRestartPending = false;
         isListening = false;
+        isRestartScheduled = false;
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           shouldBeListening = false;
           updateUI('idle', '⚠️', 'MIC BLOCKED', 'Check iPhone Safari mic permission.');
           return;
         }
-        if (shouldBeListening && !isJarvisTalking()) {
-          restartMicLoop(900);
+        if (shouldBeListening && !isJarvisBusyOrTalking()) {
+          restartMicLoop(1000);
         }
       };
-      
+
       rec.onend = () => {
-        clearTimeout(startWatchdog);
-        isRestartPending = false;
         isListening = false;
+        isRestartScheduled = false;
         if (!isProcessing && currentSpeechText.length > 0) {
           handleForceSubmit();
           return;
         }
-        if (shouldBeListening && !isJarvisTalking()) {
-          restartMicLoop(900);
+        if (shouldBeListening && !isJarvisBusyOrTalking()) {
+          restartMicLoop(1000);
         }
       };
 
@@ -177,34 +165,38 @@
 
     function stopMicPure() {
       isListening = false;
-      isRestartPending = false;
+      isRestartScheduled = false;
+      clearTimeout(silenceTimer);
       clearTimeout(restartTimer);
-      clearTimeout(startWatchdog);
       if (recognition) {
-        try { recognition.abort(); } catch(e) {}
+        const oldRec = recognition;
         recognition = null;
+        try { oldRec.stop(); } catch(e) {}
       }
     }
 
     function handleForceSubmit() {
       clearTimeout(silenceTimer);
       if (isProcessing) return;
-      let textToSend = currentSpeechText.trim();
+      const textToSend = currentSpeechText.trim();
       currentSpeechText = '';
 
       if (textToSend.length > 0) {
         subtitleText.innerText = `You: "${textToSend}"`;
         processSpeech(textToSend);
-      } else if (shouldBeListening && !isJarvisTalking()) {
-        restartMicLoop(700);
+      } else if (shouldBeListening && !isJarvisBusyOrTalking()) {
+        restartMicLoop(800);
       }
     }
 
     coreButton.addEventListener('click', () => {
       acquireWakeLock();
-      
-      if (isJarvisTalking()) {
-        if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+
+      if (isJarvisBusyOrTalking()) {
+        if (currentAudio) {
+          try { currentAudio.pause(); } catch(e) {}
+          currentAudio = null;
+        }
         isAudioPlaying = false;
         isProcessing = false;
         if (synth) synth.cancel();
@@ -212,10 +204,9 @@
         restartMicLoop(500);
         return;
       }
-      
+
       if (isListening || shouldBeListening) {
         shouldBeListening = false;
-        clearTimeout(silenceTimer);
         currentSpeechText = '';
         stopMicPure();
         resetUI();
@@ -224,23 +215,12 @@
 
       shouldBeListening = true;
       restartMicLoop(300);
-      
+
       if (synth) {
         const silentSeed = new SpeechSynthesisUtterance(' ');
         silentSeed.volume = 0;
         synth.speak(silentSeed);
       }
-    });
-
-    cmdForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = cmdInput.value.trim();
-      if (!val || isProcessing) return;
-      cmdInput.value = '';
-      acquireWakeLock();
-      stopMicPure();
-      subtitleText.innerText = `You: "${val}"`;
-      processSpeech(val);
     });
 
     async function processSpeech(text) {
@@ -256,28 +236,31 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ history: conversationHistory })
         });
-        
+
         if (!response.ok) throw new Error(`Status: ${response.status}`);
         const data = await response.json();
-        
+
         if (data.reply) {
           conversationHistory.push({ role: 'assistant', content: data.reply });
           speak(data.reply);
         } else {
           isProcessing = false;
-          if (shouldBeListening) restartMicLoop(900);
+          if (shouldBeListening) restartMicLoop(1000);
         }
       } catch (err) {
         isProcessing = false;
         updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
-        if (shouldBeListening) restartMicLoop(900);
+        if (shouldBeListening) restartMicLoop(1200);
       }
     }
 
     async function speak(responseText) {
       stopMicPure();
       if (synth) synth.cancel();
-      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      if (currentAudio) {
+        try { currentAudio.pause(); } catch(e) {}
+        currentAudio = null;
+      }
 
       isAudioPlaying = true;
       updateUI('speaking', '🔊', 'JARVIS', responseText);
@@ -301,14 +284,14 @@
           currentAudio = null;
           isAudioPlaying = false;
           isProcessing = false;
-          if (shouldBeListening) restartMicLoop(900);
+          if (shouldBeListening) restartMicLoop(1000);
         };
         currentAudio.onerror = () => {
           URL.revokeObjectURL(url);
           currentAudio = null;
           isAudioPlaying = false;
           isProcessing = false;
-          if (shouldBeListening) restartMicLoop(900);
+          if (shouldBeListening) restartMicLoop(1000);
         };
 
         await currentAudio.play();
@@ -320,7 +303,7 @@
       // 2. Built-in Voice Fallback
       if (!synth) {
         isProcessing = false;
-        if (shouldBeListening) restartMicLoop(900);
+        if (shouldBeListening) restartMicLoop(1000);
         return;
       }
 
@@ -328,57 +311,51 @@
       const voices = synth.getVoices();
       let jarvisVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) || voices.find(v => v.lang.startsWith('en-GB'));
       if (jarvisVoice) utterance.voice = jarvisVoice;
-      
+
       utterance.volume = 1.0;
-      utterance.rate = 1.0;   
-      utterance.pitch = 0.95;  
+      utterance.rate = 1.0;
+      utterance.pitch = 0.95;
 
       utterance.onend = () => {
         isProcessing = false;
-        if (shouldBeListening) restartMicLoop(900);
+        if (shouldBeListening) restartMicLoop(1000);
       };
       utterance.onerror = () => {
         isProcessing = false;
-        if (shouldBeListening) restartMicLoop(900);
+        if (shouldBeListening) restartMicLoop(1000);
       };
-      
+
       synth.speak(utterance);
     }
 
-    function restartMicLoop(delay = 900) {
-      if (!SpeechRecognition || isJarvisTalking() || isListening || isRestartPending) return;
-      isRestartPending = true;
+    function restartMicLoop(delay = 1000) {
+      if (!SpeechRecognition || isJarvisBusyOrTalking() || isListening || isRestartScheduled) return;
+      isRestartScheduled = true;
       clearTimeout(restartTimer);
-      clearTimeout(startWatchdog);
 
       restartTimer = setTimeout(() => {
-        if (!shouldBeListening || isJarvisTalking() || isListening) {
-          isRestartPending = false;
-          return;
-        }
+        isRestartScheduled = false;
+        if (!shouldBeListening || isJarvisBusyOrTalking() || isListening) return;
+
         if (recognition) {
-          try { recognition.abort(); } catch(e) {}
+          const oldRec = recognition;
+          recognition = null;
+          try { oldRec.stop(); } catch(e) {}
         }
+
         recognition = createRecognizer();
         try {
           recognition.start();
-          // Agar 1.8s mein onstart fire na ho toh dead session ko reset karke ek aur attempt karega
-          startWatchdog = setTimeout(() => {
-            if (!isListening && shouldBeListening && !isJarvisTalking()) {
-              try { recognition.abort(); } catch(e) {}
-              recognition = null;
-              isRestartPending = false;
-              restartMicLoop(400);
-            }
-          }, 1800);
         } catch(e) {
-          isRestartPending = false;
+          if (shouldBeListening && !isJarvisBusyOrTalking()) {
+            restartMicLoop(1200);
+          }
         }
       }, delay);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
-      coreButton.className = `arc-reactor cursor-pointer w-56 h-56 rounded-full flex items-center justify-center border status-${statusClass}`;
+      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
@@ -388,42 +365,36 @@
 
     function resetUI() {
       isProcessing = false;
-      isRestartPending = false;
-      coreButton.className = "arc-reactor cursor-pointer w-56 h-56 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
+      isAudioPlaying = false;
+      isRestartScheduled = false;
+      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
       subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
-    // Hidden Hardware Self-Heal Guard (sirf tab jab koi timer pending na ho)
-    setInterval(() => {
-      if (shouldBeListening && !isListening && !isJarvisTalking() && !isRestartPending) {
-        restartMicLoop(600);
-      }
-    }, 4000);
-
     // Foreground Proactive Poke Heartbeat (15 mins)
     setInterval(async () => {
-      if (!shouldBeListening || isJarvisTalking() || isListening) return;
+      if (!shouldBeListening || isJarvisBusyOrTalking() || isListening) return;
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'poke', history: conversationHistory }) 
+          body: JSON.stringify({ type: 'poke', history: conversationHistory })
         });
         if (!response.ok) return;
         const data = await response.json();
         if (data.speak && data.speak.trim().length > 0) {
           conversationHistory.push({ role: 'assistant', content: data.speak });
           if (conversationHistory.length > 15) conversationHistory.shift();
-          speak(data.speak); 
+          speak(data.speak);
         }
       } catch (err) {}
     }, 900000);
 
     // Background Pending Speak Checker
     async function checkPendingSpeak() {
-      if (isJarvisTalking() || isListening) return;
+      if (isJarvisBusyOrTalking() || isListening) return;
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
@@ -442,7 +413,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (shouldBeListening && !isJarvisTalking()) restartMicLoop(700);
+        if (shouldBeListening && !isJarvisBusyOrTalking()) restartMicLoop(900);
         checkPendingSpeak();
       }
     });

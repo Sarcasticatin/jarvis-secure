@@ -8,86 +8,357 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="JARVIS">
   <link rel="manifest" href="/manifest.json">
-
+  
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
-
-    * { box-sizing: border-box; }
-    body {
-      background-color: #000;
-      font-family: 'Share Tech Mono', monospace;
-      overflow: hidden;
-    }
-
-    /* ── Arc Reactor Rings ── */
-    .arc-reactor { transition: all 0.5s ease; position: relative; }
-
+    /* Fallback colors agar Tailwind CDN slow load ho */
+    body { background-color: #000; color: #22d3ee; font-family: monospace; margin: 0; }
+    .arc-reactor { transition: all 0.5s ease; }
+    
     @keyframes pulse-glow {
-      0%, 100% { transform: scale(1);    box-shadow: 0 0 40px rgba(34,211,238,0.2); }
-      50%       { transform: scale(1.05); box-shadow: 0 0 90px rgba(34,211,238,0.8); }
+      0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
+      50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
     }
-    @keyframes pulse-red {
-      0%, 100% { transform: scale(1);    box-shadow: 0 0 40px rgba(239,68,68,0.3); }
-      50%       { transform: scale(1.04); box-shadow: 0 0 80px rgba(239,68,68,0.7); }
-    }
-    @keyframes spin-dashed  { to { transform: rotate(360deg); } }
-    @keyframes spin-reverse { to { transform: rotate(-360deg); } }
-    @keyframes scan-line {
-      0%   { top: 0%; }
-      100% { top: 100%; }
-    }
-    @keyframes flicker {
-      0%,100% { opacity:1; } 92% { opacity:1; } 93% { opacity:.4; } 94% { opacity:1; } 97% { opacity:.6; } 98% { opacity:1; }
-    }
-    @keyframes blink-cursor { 50% { opacity: 0; } }
+    @keyframes spin-dashed { to { transform: rotate(360deg); } }
+    
+    .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
+    .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
+    .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
 
-    .status-idle     { border-color: rgba(34,211,238,0.2) !important; }
-    .status-listening {
-      animation: pulse-red 2s infinite ease-in-out;
-      border-color: #ef4444 !important;
-      background-color: rgba(239,68,68,0.04) !important;
-    }
-    .status-thinking {
-      animation: spin-dashed 3s linear infinite;
-      border-style: dashed !important;
-      border-color: #f59e0b !important;
-    }
-    .status-speaking {
-      animation: pulse-glow 1.5s infinite ease-in-out;
-      border-color: #22d3ee !important;
-      background-color: rgba(6,182,212,0.08) !important;
+  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
+    
+    <div class="text-center w-full">
+      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL ACTIVATED</div>
+      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS MAIN CORE</h1>
+      <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
+    </div>
+
+    <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
+      <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
+        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
+          <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
+          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO START</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="w-full text-center max-h-24 overflow-y-auto px-4">
+      <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
+    </div>
+
+    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
+      <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
+      <div>MODE: PWA_ACTIVE</div>
+      <div>CORE: HYBRID V3 🧠</div>
+    </div>
+
+  </div>
+
+  <script>
+    let wakeLock = null;
+    const wlStatus = document.getElementById('wlStatus');
+    const coreButton = document.getElementById('coreButton');
+    const coreIcon = document.getElementById('coreIcon');
+    const coreStatusText = document.getElementById('coreStatusText');
+    const subtitleText = document.getElementById('subtitleText');
+
+    let recognition;
+    const synth = window.speechSynthesis;
+    let currentAudio = null;
+    let isSpeaking = false;
+    let isListening = false;
+    let shouldBeListening = false; 
+    let currentSpeechText = '';
+    let silenceTimer = null;
+    let conversationHistory = [];
+
+    async function acquireWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wlStatus.innerText = "STARK SHIELD: ENFORCED 🛡️";
+          wlStatus.className = "text-green-400 font-bold animate-pulse";
+        } catch (err) { console.log("WakeLock pending..."); }
+      }
     }
 
-    /* Orbit rings */
-    .orbit-outer {
-      position: absolute;
-      inset: -16px;
-      border-radius: 9999px;
-      border: 1px dashed rgba(34,211,238,0.15);
-      animation: spin-dashed 18s linear infinite;
-      pointer-events: none;
-    }
-    .orbit-inner {
-      position: absolute;
-      inset: -8px;
-      border-radius: 9999px;
-      border: 1px dashed rgba(34,211,238,0.08);
-      animation: spin-reverse 12s linear infinite;
-      pointer-events: none;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = 'en-IN';
+
+      recognition.onstart = () => {
+        isListening = true;
+        currentSpeechText = '';
+        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+        acquireWakeLock();
+      };
+
+      recognition.onresult = (event) => {
+        let interimTranscript = '';
+        let finalTranscript = '';
+        
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
+          else interimTranscript += event.results[i][0].transcript;
+        }
+        
+        currentSpeechText = finalTranscript || interimTranscript;
+        if (currentSpeechText) {
+          subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
+          clearTimeout(silenceTimer);
+          
+          silenceTimer = setTimeout(() => {
+            if (isListening && currentSpeechText.trim().length > 0) {
+              stopMicPure();
+              handleForceSubmit();
+            }
+          }, 1100);
+        }
+      };
+
+      recognition.onerror = (e) => {
+        if (shouldBeListening) restartMicLoop();
+      };
+      
+      recognition.onend = () => {
+        isListening = false;
+        if (shouldBeListening && !isSpeaking && !(synth && synth.speaking)) {
+          restartMicLoop();
+        }
+      };
     }
 
-    /* Scan line overlay */
-    .scan-container { position: relative; overflow: hidden; border-radius: 9999px; }
-    .scan-line {
-      position: absolute;
-      left: 0; right: 0;
-      height: 2px;
-      background: linear-gradient(to right, transparent, rgba(34,211,238,0.4), transparent);
-      animation: scan-line 3s linear infinite;
-      pointer-events: none;
+    function stopMicPure() {
+      isListening = false;
+      try { recognition.stop(); } catch(e) {}
     }
 
-    /* Subtle grid background */
-    .hud-grid {
-      position: fixed; inset: 0; pointer-events: none;
+    function handleForceSubmit() {
+      clearTimeout(silenceTimer);
+      let textToSend = currentSpeechText;
+      if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
+        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
+      }
+
+      if (textToSend && textToSend.trim().length > 0) {
+        subtitleText.innerText = `You: "${textToSend}"`;
+        processSpeech(textToSend);
+      } else {
+        if (shouldBeListening) restartMicLoop();
+      }
+    }
+
+    coreButton.addEventListener('click', () => {
+      acquireWakeLock();
+      
+      if (currentAudio || isSpeaking || (synth && synth.speaking)) {
+        if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+        if (synth) synth.cancel();
+        isSpeaking = false;
+        shouldBeListening = true;
+        restartMicLoop();
+        return;
+      }
+      
+      if (isListening) {
+        shouldBeListening = false;
+        stopMicPure();
+        resetUI();
+        return;
+      }
+
+      shouldBeListening = true;
+      restartMicLoop();
+      
+      if (synth) {
+        const silentSeed = new SpeechSynthesisUtterance(' ');
+        silentSeed.volume = 0;
+        synth.speak(silentSeed);
+      }
+    });
+
+    async function processSpeech(text) {
+      updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
+      conversationHistory.push({ role: 'user', content: text });
+      if (conversationHistory.length > 15) conversationHistory.shift();
+
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ history: conversationHistory })
+        });
+        
+        if (!response.ok) throw new Error(`Status: ${response.status}`);
+        const data = await response.json();
+        
+        if (data.reply) {
+          conversationHistory.push({ role: 'assistant', content: data.reply });
+          speak(data.reply);
+        } else {
+          restartMicLoop();
+        }
+      } catch (err) {
+        updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
+        restartMicLoop();
+      }
+    }
+
+    async function speak(responseText) {
+      stopMicPure();
+      if (synth) synth.cancel();
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+
+      isSpeaking = true;
+      updateUI('speaking', '🔊', 'JARVIS', responseText);
+
+      // 1. Pehle Cloud TTS (/api/speech -> ElevenLabs) try karega
+      try {
+        const res = await fetch('/api/speech', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: responseText })
+        });
+
+        if (!res.ok) throw new Error('Fallback to device voice');
+
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        currentAudio = new Audio(url);
+
+        currentAudio.onended = () => {
+          URL.revokeObjectURL(url);
+          currentAudio = null;
+          isSpeaking = false;
+          if (shouldBeListening) restartMicLoop();
+        };
+        currentAudio.onerror = () => {
+          currentAudio = null;
+          isSpeaking = false;
+          if (shouldBeListening) restartMicLoop();
+        };
+
+        await currentAudio.play();
+        return;
+      } catch (e) {
+        // 2. Fallback: Phone ki built-in British voice
+        if (!synth) {
+          isSpeaking = false;
+          if (shouldBeListening) restartMicLoop();
+          return;
+        }
+
+        const utterance = new SpeechSynthesisUtterance(responseText);
+        const voices = synth.getVoices();
+        let jarvisVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) || voices.find(v => v.lang.startsWith('en-GB'));
+        if (jarvisVoice) utterance.voice = jarvisVoice;
+        
+        utterance.volume = 1.0;
+        utterance.rate = 1.0;   
+        utterance.pitch = 0.95;  
+
+        utterance.onend = () => {
+          isSpeaking = false;
+          if (shouldBeListening) restartMicLoop();
+        };
+        utterance.onerror = () => {
+          isSpeaking = false;
+          if (shouldBeListening) restartMicLoop();
+        };
+        
+        synth.speak(utterance);
+      }
+    }
+
+    function restartMicLoop() {
+      if (isSpeaking || (synth && synth.speaking)) return; 
+      setTimeout(() => {
+        if (!isListening && shouldBeListening && !isSpeaking) {
+          try { recognition.start(); } catch(e) {}
+        }
+      }, 400);
+    }
+
+    function updateUI(statusClass, icon, statusText, subtitle) {
+      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
+      coreIcon.innerText = icon;
+      coreStatusText.innerText = statusText;
+      subtitleText.innerText = subtitle;
+      if (statusClass === 'speaking') subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
+      else subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
+    }
+
+    function resetUI() {
+      coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
+      coreIcon.innerText = '🎙️';
+      coreStatusText.innerText = 'TAP TO WAKE';
+      subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
+    }
+
+    // Hidden Hardware Self-Heal Guard
+    setInterval(() => {
+      if (shouldBeListening && !isListening && !isSpeaking && !(synth && synth.speaking)) {
+        restartMicLoop();
+      }
+    }, 3000);
+
+    // Foreground Proactive Poke Heartbeat (15 mins)
+    setInterval(async () => {
+      if (!shouldBeListening || isSpeaking || (synth && synth.speaking) || isListening) return;
+      
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'poke', history: conversationHistory }) 
+        });
+        
+        if (!response.ok) return;
+        const data = await response.json();
+        
+        if (data.speak && data.speak.trim().length > 0) {
+          conversationHistory.push({ role: 'assistant', content: data.speak });
+          if (conversationHistory.length > 15) conversationHistory.shift();
+          speak(data.speak); 
+        }
+      } catch (err) {}
+    }, 900000);
+
+    // Background Pending Speak Checker (App open/foreground hone par)
+    async function checkPendingSpeak() {
+      if (isSpeaking || isListening) return;
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'check_pending_speak' })
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.speak && data.speak.trim().length > 0) {
+          conversationHistory.push({ role: 'assistant', content: data.speak });
+          if (conversationHistory.length > 15) conversationHistory.shift();
+          speak(data.speak);
+        }
+      } catch (err) {}
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        if (shouldBeListening) restartMicLoop();
+        checkPendingSpeak();
+      }
+    });
+
+    window.addEventListener('load', () => {
+      setTimeout(checkPendingSpeak, 1200);
+    });
+  </script>
+</body>
+</html>

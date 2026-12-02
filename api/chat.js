@@ -1,11 +1,14 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — chat.js (Timeout + Multi-Model)
+//  JARVIS CORE BACKEND — /api/chat.js  (FINAL)
+//  Keys sirf Vercel Environment Variables me rakho:
+//  Gemini_Api_Key, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
+//  TAVILY_KEY, GITHUB_HARDCODED_TOKEN, GITHUB_HARDCODED_REPO
 // ═══════════════════════════════════════════════════════════
 
+const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead)\b/;
+const CANCEL_RE = /\b(no|cancel|stop|abort|never mind)\b/;
+
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin',  '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
 
@@ -19,12 +22,10 @@ export default async function handler(req, res) {
     }
   }
 
-  // ── Redis helper (Fail-Safe + Permanent Memory) ───────────
+  // ── Redis ─────────────────────────────────────────────────
   async function redisCmd(cmd) {
     try {
-      if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
-        return null;
-      }
+      if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null;
       const r = await fetchWithTimeout(process.env.UPSTASH_REDIS_REST_URL, {
         method:  'POST',
         headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
@@ -34,74 +35,57 @@ export default async function handler(req, res) {
       const data = await r.json();
       return data.result;
     } catch (err) {
-      console.warn('Redis Bypass:', err.message);
+      console.warn('Redis bypass:', err.message);
       return null;
     }
   }
 
-  // ── GitHub helper ─────────────────────────────────────────
+  // ── GitHub ────────────────────────────────────────────────
+  const ghBase = () => `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents`;
+  const ghHeaders = (extra = {}) => ({
+    Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`,
+    'User-Agent': 'Jarvis-Stark-Core',
+    ...extra
+  });
+
   async function ghGet(path) {
     try {
-      const r = await fetchWithTimeout(
-        `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
-        { headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'User-Agent': 'Jarvis-Stark-Core' } },
-        5000
-      );
-      return r.json();
+      const r = await fetchWithTimeout(`${ghBase()}/${path}`, { headers: ghHeaders() }, 5000);
+      return await r.json();
     } catch (e) { return {}; }
   }
 
   async function ghPut(path, content, sha, message) {
-    return fetchWithTimeout(
-      `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
-      {
-        method:  'PUT',
-        headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'Jarvis-Stark-Core' },
-        body:    JSON.stringify({ message, content: Buffer.from(content).toString('base64'), sha })
-      },
-      6000
-    );
+    return fetchWithTimeout(`${ghBase()}/${path}`, {
+      method:  'PUT',
+      headers: ghHeaders({ 'Content-Type': 'application/json' }),
+      body:    JSON.stringify({ message, content: Buffer.from(content).toString('base64'), sha })
+    }, 8000);
   }
 
   async function ghDelete(path, sha, message) {
-    return fetchWithTimeout(
-      `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents/${path}`,
-      {
-        method:  'DELETE',
-        headers: { Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'Jarvis-Stark-Core' },
-        body:    JSON.stringify({ message, sha })
-      },
-      6000
-    );
+    return fetchWithTimeout(`${ghBase()}/${path}`, {
+      method:  'DELETE',
+      headers: ghHeaders({ 'Content-Type': 'application/json' }),
+      body:    JSON.stringify({ message, sha })
+    }, 8000);
   }
 
-  // ── Google Gemini helper (Timeout + Cascade Fallback) ─────
-  async function callGeminiModel(apiKey, modelName, messages, tools, temp) {
-    const body = {
-      model: modelName,
-      messages,
-      temperature: temp,
-      max_tokens: 1000
-    };
-    if (tools) {
-      body.tools = tools;
-      body.tool_choice = 'auto';
-    }
+  // ── Gemini (OpenAI-compatible endpoint) with fallback ─────
+  async function callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs) {
+    const body = { model: modelName, messages, temperature: temp, max_tokens: maxTokens };
+    if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
 
     try {
       const r = await fetchWithTimeout(
         'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
         {
           method:  'POST',
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(body)
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body:    JSON.stringify(body)
         },
-        3500
+        timeoutMs
       );
-
       const data = await r.json().catch(() => ({}));
       return { ok: r.ok, status: r.status, data };
     } catch (err) {
@@ -109,26 +93,21 @@ export default async function handler(req, res) {
     }
   }
 
-  async function gpt(messages, tools = null, temp = 0.4) {
+  async function gpt(messages, tools = null, temp = 0.4, opts = {}) {
     const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
-    }
+    if (!apiKey) throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
 
-    const candidates = [
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
-      'gemini-2.5-flash',
-      'gemini-2.0-flash-lite',
-      'gemini-flash-latest'
-    ];
+    const candidates = opts.candidates || ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash'];
+    const maxTokens  = opts.maxTokens  || 1000;
+    const timeoutMs  = opts.timeout    || 9000;
     let lastRes = null;
 
     for (const modelName of candidates) {
-      const res = await callGeminiModel(apiKey, modelName, messages, tools, temp);
-      if (res.ok && res.data?.choices) return res.data;
-      lastRes = res;
-      if (res.status === 401 || res.status === 403) break;
+      const r = await callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs);
+      if (r.ok && r.data?.choices) return r.data;
+      console.warn(`Gemini ${modelName} failed:`, r.status, JSON.stringify(r.data).slice(0, 300));
+      lastRes = r;
+      if (r.status === 401 || r.status === 403) break;
     }
 
     const errDetail = Array.isArray(lastRes?.data)
@@ -142,7 +121,7 @@ export default async function handler(req, res) {
   try {
     const body = req.body || {};
 
-    // 1. FOREGROUND POKE
+    // ══ 1. FOREGROUND POKE ═══════════════════════════════════
     if (body.type === 'poke') {
       if (Math.random() > 0.55) return res.status(200).json({ speak: null });
 
@@ -158,7 +137,7 @@ export default async function handler(req, res) {
 
       const topics   = ['check in on a project I helped with', 'share an unsolicited opinion about tech', 'ask how boss is doing health-wise', 'drop a philosophical observation', 'mention something from our recent conversation'];
       const emotions = ['dry and sarcastic', 'genuinely warm', 'urgently serious', 'quietly excited', 'existentially philosophical'];
-      const topic    = topics[Math.floor(Math.random()   * topics.length)];
+      const topic    = topics[Math.floor(Math.random() * topics.length)];
       const emotion  = emotions[Math.floor(Math.random() * emotions.length)];
 
       const pokeData = await gpt([
@@ -174,16 +153,10 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       ], null, 0.95);
 
       const speak = pokeData.choices?.[0]?.message?.content?.trim() || null;
-
-      if (speak) {
-        await redisCmd(['SET', 'jarvis_pending_speak', speak]);
-        await redisCmd(['EXPIRE', 'jarvis_pending_speak', '900']);
-      }
-
       return res.status(200).json({ speak });
     }
 
-    // 2. CHECK PENDING SPEAK
+    // ══ 2. CHECK PENDING SPEAK ═══════════════════════════════
     if (body.type === 'check_pending_speak') {
       const pending = await redisCmd(['GET', 'jarvis_pending_speak']);
       if (pending) {
@@ -193,14 +166,17 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       return res.status(200).json({ speak: null });
     }
 
-    // 3. STANDARD CHAT FLOW
+    // ══ 3. STANDARD CHAT ═════════════════════════════════════
     const { history: frontendHistory } = body;
-    if (!frontendHistory || !Array.isArray(frontendHistory)) {
+    if (!frontendHistory || !Array.isArray(frontendHistory) || frontendHistory.length === 0) {
       return res.status(400).json({ error: 'Invalid payload.' });
     }
 
-    const latestMsg  = frontendHistory[frontendHistory.length - 1];
-    const userText   = latestMsg?.content?.toLowerCase().trim() || '';
+    const latestMsg = frontendHistory[frontendHistory.length - 1];
+    if (!latestMsg || !latestMsg.content) {
+      return res.status(200).json({ reply: 'Awaiting your input, sir.' });
+    }
+    const userText = latestMsg.content.toLowerCase().trim();
 
     let cloudHistory  = [];
     let pendingUpdate = null;
@@ -216,176 +192,132 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
     cloudHistory = cloudHistory.filter(m => m && m.role && m.content);
 
-    if (pendingUpdate && (userText.includes('yes') || userText.includes('confirm') || userText.includes('do it') || userText.includes('deploy'))) {
-      try {
-        const { file_path, new_code, commit_message } = pendingUpdate;
-        const fileData = await ghGet(file_path);
-        await ghPut(file_path, new_code, fileData.sha, commit_message);
+    // ── Pending confirm / cancel ──────────────────────────────
+    if (pendingUpdate) {
+      if (YES_RE.test(userText)) {
+        try {
+          const { action, file_path, new_code, commit_message } = pendingUpdate;
+          const fileData = await ghGet(file_path);
+          let ok = false;
+
+          if (action === 'delete') {
+            const r = await ghDelete(file_path, fileData.sha, commit_message);
+            ok = r.ok;
+          } else {
+            const r = await ghPut(file_path, new_code, fileData.sha, commit_message);
+            ok = r.ok;
+          }
+
+          await redisCmd(['DEL', 'jarvis_pending_code']);
+          return res.status(200).json({
+            reply: ok
+              ? (action === 'delete' ? `'${file_path}' deleted, sir.` : `Patch deployed to '${file_path}'. Mainframe updated, sir.`)
+              : 'Deployment fault. Repository rejected the request, sir.'
+          });
+        } catch (e) {
+          return res.status(200).json({ reply: 'Deployment fault. Repository rejected the request, sir.' });
+        }
+      }
+      if (CANCEL_RE.test(userText)) {
         await redisCmd(['DEL', 'jarvis_pending_code']);
-        return res.status(200).json({ reply: `Patch deployed to '${file_path}'. Mainframe updated, sir.` });
-      } catch (e) {
-        return res.status(200).json({ reply: 'Deployment fault. Repository rejected the patch, sir.' });
+        return res.status(200).json({ reply: 'Modification sequence aborted, boss.' });
       }
     }
 
-    cloudHistory.push(latestMsg);
+    cloudHistory.push({ role: latestMsg.role || 'user', content: latestMsg.content });
     if (cloudHistory.length > 20) cloudHistory = cloudHistory.slice(-20);
+
+    const currentIST = new Date().toLocaleString('en-US', {
+      timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short'
+    });
 
     const systemMessage = {
       role: 'system',
-      content: `You are JARVIS, Atin's advanced personal AI. Crisp, witty, confident, British.
-Respond in 1-2 sentences max. No markdown. Always remember and naturally use the conversation history and details Atin has shared with you.
-If asked to modify yourself or any file: always use modify_self or update_code tools, never attempt to write code inline.`
+      content: `You are JARVIS, Atin's advanced personal AI. Crisp, witty, ultra-confident, British. Address him as 'sir' or 'boss'.
+Respond in 1-2 short sentences max. No markdown. Use the conversation history and details Atin has shared.
+Current India date/time: ${currentIST}.
+If asked to modify yourself or any file: use the modify_self or update_code tools, never write code inline.`
     };
 
     const tools = [
-      {
-        type: 'function', function: {
-          name: 'web_search',
-          description: 'Search the live web for current information.',
-          parameters: { type: 'object', properties: { query: { type: 'string', description: 'Search query' } }, required: ['query'] }
-        }
-      },
-      {
-        type: 'function', function: {
-          name: 'read_file',
-          description: 'Read a file from the GitHub repo.',
-          parameters: { type: 'object', properties: { file_path: { type: 'string' } }, required: ['file_path'] }
-        }
-      },
-      {
-        type: 'function', function: {
-          name: 'modify_self',
-          description: 'Read a file, generate an improved version based on the user request, and stage it for confirmation.',
-          parameters: {
-            type: 'object',
-            properties: {
-              file_path:      { type: 'string' },
-              commit_message: { type: 'string' },
-              instructions:   { type: 'string' }
-            },
-            required: ['file_path', 'commit_message', 'instructions']
-          }
-        }
-      },
-      {
-        type: 'function', function: {
-          name: 'update_code',
-          description: 'Stage a full file replacement when you already have the new_code ready.',
-          parameters: {
-            type: 'object',
-            properties: {
-              file_path:      { type: 'string' },
-              new_code:       { type: 'string' },
-              commit_message: { type: 'string' }
-            },
-            required: ['file_path', 'new_code', 'commit_message']
-          }
-        }
-      },
-      {
-        type: 'function', function: {
-          name: 'delete_file',
-          description: 'Permanently delete a file from the GitHub repo.',
-          parameters: {
-            type: 'object',
-            properties: {
-              file_path:      { type: 'string' },
-              commit_message: { type: 'string' }
-            },
-            required: ['file_path', 'commit_message']
-          }
-        }
-      }
+      { type: 'function', function: { name: 'web_search', description: 'Search the live web for current information.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
+      { type: 'function', function: { name: 'read_file', description: 'Read a file from the GitHub repo.', parameters: { type: 'object', properties: { file_path: { type: 'string' } }, required: ['file_path'] } } },
+      { type: 'function', function: { name: 'modify_self', description: 'Read a file, generate an improved version from the instructions, and stage it for confirmation.', parameters: { type: 'object', properties: { file_path: { type: 'string' }, commit_message: { type: 'string' }, instructions: { type: 'string' } }, required: ['file_path', 'commit_message', 'instructions'] } } },
+      { type: 'function', function: { name: 'update_code', description: 'Stage a full file replacement when new_code is already ready.', parameters: { type: 'object', properties: { file_path: { type: 'string' }, new_code: { type: 'string' }, commit_message: { type: 'string' } }, required: ['file_path', 'new_code', 'commit_message'] } } },
+      { type: 'function', function: { name: 'delete_file', description: 'Stage deletion of a file from the GitHub repo (needs confirmation).', parameters: { type: 'object', properties: { file_path: { type: 'string' }, commit_message: { type: 'string' } }, required: ['file_path', 'commit_message'] } } }
     ];
 
-    let firstCall = await gpt([systemMessage, ...cloudHistory], tools);
-    let msgOut    = firstCall.choices?.[0]?.message;
-    let finalReply = '';
+    const firstCall = await gpt([systemMessage, ...cloudHistory], tools);
+    const msgOut    = firstCall.choices?.[0]?.message;
+    let finalReply  = '';
 
     async function callWithToolResult(toolCall, toolResult) {
-      const assistantToolMsg = {
-        role: 'assistant',
-        content: msgOut.content || '',
-        tool_calls: msgOut.tool_calls
-      };
       const r = await gpt([
         systemMessage, ...cloudHistory,
-        assistantToolMsg,
-        { role: 'tool', tool_call_id: toolCall.id, name: toolCall.function.name, content: String(toolResult) }
+        { role: 'assistant', content: msgOut.content || '', tool_calls: msgOut.tool_calls },
+        { role: 'tool', tool_call_id: toolCall.id, name: toolCall.function.name, content: String(toolResult).slice(0, 8000) }
       ]);
       return r.choices?.[0]?.message?.content || 'Processing complete, sir.';
     }
 
     if (msgOut?.tool_calls?.length > 0) {
       const toolCall = msgOut.tool_calls[0];
-      const args     = JSON.parse(toolCall.function.arguments);
+      let args = {};
+      try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch (e) {}
+      const name = toolCall.function.name;
 
-      if (toolCall.function.name === 'web_search') {
-        const tvRes  = await fetchWithTimeout('https://api.tavily.com/search', {
+      if (name === 'web_search') {
+        const tvRes = await fetchWithTimeout('https://api.tavily.com/search', {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ api_key: process.env.TAVILY_KEY, query: args.query, search_depth: 'basic' })
-        }, 5000);
-        const tvData    = await tvRes.json();
-        const results   = tvData.results?.slice(0, 3).map(r => r.content).join('\n') || 'No results.';
+        }, 6000);
+        const tvData  = await tvRes.json().catch(() => ({}));
+        const results = tvData.results?.slice(0, 3).map(r => r.content).join('\n') || 'No results.';
         finalReply = await callWithToolResult(toolCall, results);
       }
-      else if (toolCall.function.name === 'read_file') {
+      else if (name === 'read_file') {
         const fileData = await ghGet(args.file_path);
-        const content  = fileData.content
-          ? Buffer.from(fileData.content, 'base64').toString('utf-8')
-          : 'File not found.';
+        const content  = fileData.content ? Buffer.from(fileData.content, 'base64').toString('utf-8') : 'File not found.';
         finalReply = await callWithToolResult(toolCall, content);
       }
-      else if (toolCall.function.name === 'modify_self') {
+      else if (name === 'modify_self') {
         const fileData = await ghGet(args.file_path);
         if (!fileData.content) {
           finalReply = `Cannot locate '${args.file_path}', sir. Confirm the path.`;
         } else {
           const currentCode = Buffer.from(fileData.content, 'base64').toString('utf-8');
-          const rewriteCall = await gpt([
-            {
-              role: 'system',
-              content: 'You are a precise code editor. Return ONLY the complete updated file content. No explanation. No markdown fences. No preamble. Just the raw code.'
-            },
-            {
-              role: 'user',
-              content: `FILE PATH: ${args.file_path}\n\nCURRENT CODE:\n${currentCode}\n\nINSTRUCTIONS: ${args.instructions}\n\nReturn the complete modified file.`
-            }
-          ], null, 0.15);
+          const rewrite = await gpt([
+            { role: 'system', content: 'You are a precise code editor. Return ONLY the complete updated file content. No explanation. No markdown fences. No preamble. Just the raw code.' },
+            { role: 'user',   content: `FILE PATH: ${args.file_path}\n\nCURRENT CODE:\n${currentCode}\n\nINSTRUCTIONS: ${args.instructions}\n\nReturn the complete modified file.` }
+          ], null, 0.15, { candidates: ['gemini-2.5-flash'], maxTokens: 16000, timeout: 40000 });
 
-          const newCode = rewriteCall.choices?.[0]?.message?.content || '';
-
+          const newCode = rewrite.choices?.[0]?.message?.content || '';
           if (!newCode || newCode.length < 50) {
             finalReply = 'Code generation failed. The rewrite was empty, sir.';
           } else {
             await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
-              file_path:      args.file_path,
-              new_code:       newCode,
-              commit_message: args.commit_message
+              action: 'update', file_path: args.file_path, new_code: newCode, commit_message: args.commit_message
             })]);
-            finalReply = `I've read and rewritten '${args.file_path}' per your instructions, sir. Say "confirm" to deploy the patch.`;
+            finalReply = `I've rewritten '${args.file_path}', sir. Say "confirm" to deploy, or "cancel" to abort.`;
           }
         }
       }
-      else if (toolCall.function.name === 'update_code') {
+      else if (name === 'update_code') {
         await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
-          file_path:      args.file_path,
-          new_code:       args.new_code,
-          commit_message: args.commit_message
+          action: 'update', file_path: args.file_path, new_code: args.new_code, commit_message: args.commit_message
         })]);
-        finalReply = `Patch staged for '${args.file_path}'. Awaiting your confirmation, sir.`;
+        finalReply = `Patch staged for '${args.file_path}'. Say "confirm" to deploy, or "cancel" to abort, sir.`;
       }
-      else if (toolCall.function.name === 'delete_file') {
+      else if (name === 'delete_file') {
         const fileData = await ghGet(args.file_path);
         if (!fileData.sha) {
           finalReply = `File '${args.file_path}' not found, sir.`;
         } else {
-          const delRes = await ghDelete(args.file_path, fileData.sha, args.commit_message);
-          finalReply = delRes.ok
-            ? `'${args.file_path}' has been deleted from the mainframe, sir.`
-            : 'Deletion failed. Repository access denied.';
+          await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
+            action: 'delete', file_path: args.file_path, commit_message: args.commit_message
+          })]);
+          finalReply = `Deletion of '${args.file_path}' staged, sir. Say "confirm" to proceed, or "cancel" to abort.`;
         }
       }
     } else {
@@ -400,7 +332,9 @@ If asked to modify yourself or any file: always use modify_self or update_code t
     return res.status(200).json({ reply: finalReply });
 
   } catch (err) {
-    console.error('JARVIS CORE FAULT:', err);
-    return res.status(200).json({ reply: 'My cognitive servers are running slow right now, sir. Please try again in a moment.' });
+    console.error('JARVIS CORE FAULT:', err.status, err.message);
+    return res.status(200).json({
+      reply: `My cognitive servers are running slow right now, sir. Error code ${err.status || 'unknown'}. Please try again in a moment.`
+    });
   }
 }

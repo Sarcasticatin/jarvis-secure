@@ -69,13 +69,14 @@
     let currentAudio = null;
     let isAudioPlaying = false;
     let isListening = false;
+    let isBusy = false;
     let shouldBeListening = false; 
     let currentSpeechText = '';
     let silenceTimer = null;
     let conversationHistory = [];
 
     function isJarvisTalking() {
-      return isAudioPlaying || (synth && synth.speaking);
+      return isAudioPlaying || isBusy || (synth && synth.speaking);
     }
 
     async function acquireWakeLock() {
@@ -96,6 +97,7 @@
       recognition.lang = 'en-US';
 
       recognition.onstart = () => {
+        if (isJarvisTalking()) return;
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
@@ -103,6 +105,7 @@
       };
 
       recognition.onresult = (event) => {
+        if (isBusy) return;
         let interimTranscript = '';
         let finalTranscript = '';
         
@@ -111,26 +114,38 @@
           else interimTranscript += event.results[i][0].transcript;
         }
         
-        currentSpeechText = finalTranscript || interimTranscript;
-        if (currentSpeechText) {
-          subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
+        const spoken = (finalTranscript || interimTranscript).trim();
+        if (spoken) {
+          currentSpeechText = spoken;
+          subtitleText.innerText = `Hearing: "${spoken}"`;
           clearTimeout(silenceTimer);
+
+          if (finalTranscript.trim().length > 0) {
+            stopMicPure();
+            handleForceSubmit();
+            return;
+          }
           
           silenceTimer = setTimeout(() => {
-            if (isListening && currentSpeechText.trim().length > 0) {
+            if (!isBusy && currentSpeechText.trim().length > 0) {
               stopMicPure();
               handleForceSubmit();
             }
-          }, 1100);
+          }, 900);
         }
       };
 
       recognition.onerror = (e) => {
-        if (shouldBeListening) restartMicLoop();
+        isListening = false;
+        if (shouldBeListening && !isJarvisTalking()) restartMicLoop();
       };
       
       recognition.onend = () => {
         isListening = false;
+        if (!isBusy && currentSpeechText.trim().length > 0) {
+          handleForceSubmit();
+          return;
+        }
         if (shouldBeListening && !isJarvisTalking()) {
           restartMicLoop();
         }
@@ -144,16 +159,15 @@
 
     function handleForceSubmit() {
       clearTimeout(silenceTimer);
-      let textToSend = currentSpeechText;
-      if (!textToSend && subtitleText.innerText.startsWith('Hearing: "')) {
-        textToSend = subtitleText.innerText.replace('Hearing: "', '').replace('"', '');
-      }
+      if (isBusy) return;
+      let textToSend = currentSpeechText.trim();
+      currentSpeechText = '';
 
-      if (textToSend && textToSend.trim().length > 0) {
+      if (textToSend.length > 0) {
         subtitleText.innerText = `You: "${textToSend}"`;
         processSpeech(textToSend);
-      } else {
-        if (shouldBeListening) restartMicLoop();
+      } else if (shouldBeListening && !isJarvisTalking()) {
+        restartMicLoop();
       }
     }
 
@@ -163,14 +177,17 @@
       if (isJarvisTalking()) {
         if (currentAudio) { currentAudio.pause(); currentAudio = null; }
         isAudioPlaying = false;
+        isBusy = false;
         if (synth) synth.cancel();
         shouldBeListening = true;
         restartMicLoop();
         return;
       }
       
-      if (isListening) {
+      if (isListening || shouldBeListening) {
         shouldBeListening = false;
+        clearTimeout(silenceTimer);
+        currentSpeechText = '';
         stopMicPure();
         resetUI();
         return;
@@ -179,13 +196,17 @@
       shouldBeListening = true;
       restartMicLoop();
       
-      const silentSeed = new SpeechSynthesisUtterance(' ');
-      silentSeed.volume = 0;
-      synth.speak(silentSeed);
+      if (synth) {
+        const silentSeed = new SpeechSynthesisUtterance(' ');
+        silentSeed.volume = 0;
+        synth.speak(silentSeed);
+      }
     });
 
     async function processSpeech(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
+      isBusy = true;
+      stopMicPure();
+      updateUI('thinking', '⚡', 'THINKING', `Processing "${text}"...`);
       conversationHistory.push({ role: 'user', content: text });
       if (conversationHistory.length > 15) conversationHistory.shift();
 
@@ -203,11 +224,13 @@
           conversationHistory.push({ role: 'assistant', content: data.reply });
           speak(data.reply);
         } else {
-          restartMicLoop();
+          isBusy = false;
+          if (shouldBeListening) restartMicLoop();
         }
       } catch (err) {
-        updateUI('idle', '⚠️', 'ERROR', `Error syncing data stream.`);
-        restartMicLoop();
+        isBusy = false;
+        updateUI('idle', '⚠️', 'ERROR', 'Error syncing data stream.');
+        if (shouldBeListening) restartMicLoop();
       }
     }
 
@@ -237,12 +260,14 @@
           URL.revokeObjectURL(url);
           currentAudio = null;
           isAudioPlaying = false;
+          isBusy = false;
           if (shouldBeListening) restartMicLoop();
         };
         currentAudio.onerror = () => {
           URL.revokeObjectURL(url);
           currentAudio = null;
           isAudioPlaying = false;
+          isBusy = false;
           if (shouldBeListening) restartMicLoop();
         };
 
@@ -253,7 +278,12 @@
       }
 
       // 2. Original Built-in Voice Fallback
-      if (!synth) return;
+      if (!synth) {
+        isBusy = false;
+        if (shouldBeListening) restartMicLoop();
+        return;
+      }
+
       const utterance = new SpeechSynthesisUtterance(responseText);
       const voices = synth.getVoices();
       let jarvisVoice = voices.find(v => v.lang === 'en-GB' && (v.name.includes('Siri') || v.name.includes('Daniel'))) || voices.find(v => v.lang.startsWith('en-GB'));
@@ -264,9 +294,11 @@
       utterance.pitch = 0.95;  
 
       utterance.onend = () => {
+        isBusy = false;
         if (shouldBeListening) restartMicLoop();
       };
       utterance.onerror = () => {
+        isBusy = false;
         if (shouldBeListening) restartMicLoop();
       };
       
@@ -276,10 +308,10 @@
     function restartMicLoop() {
       if (isJarvisTalking()) return; 
       setTimeout(() => {
-        if (!isListening && shouldBeListening) {
+        if (!isListening && shouldBeListening && !isJarvisTalking()) {
           try { recognition.start(); } catch(e) {}
         }
-      }, 400);
+      }, 450);
     }
 
     function updateUI(statusClass, icon, statusText, subtitle) {
@@ -287,11 +319,12 @@
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
-      if(statusClass === 'speaking') subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
+      if (statusClass === 'speaking') subtitleText.className = "text-sm text-cyan-300 font-medium leading-relaxed animate-pulse";
       else subtitleText.className = "text-sm text-zinc-400 font-medium leading-relaxed";
     }
 
     function resetUI() {
+      isBusy = false;
       coreButton.className = "arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]";
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO WAKE';
@@ -348,7 +381,7 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        if (shouldBeListening) restartMicLoop();
+        if (shouldBeListening && !isJarvisTalking()) restartMicLoop();
         checkPendingSpeak();
       }
     });

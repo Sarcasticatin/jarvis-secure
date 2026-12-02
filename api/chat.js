@@ -99,7 +99,7 @@ export default async function handler(req, res) {
           },
           body: JSON.stringify(body)
         },
-        6500
+        3500
       );
 
       const data = await r.json().catch(() => ({}));

@@ -75,6 +75,8 @@
     let silenceTimer = null;
     let restartTimer = null;
     let startWatch = null;
+    let deadAir = null;
+    let emptyCycles = 0;
     let speakGuard = null;
     let speakId = 0;
     let currentAudio = null;
@@ -151,6 +153,15 @@
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
         acquireWakeLock();
+        // Dead-air guard: 7 sec tak kuch na sunai de to mic instance reset karo
+        clearTimeout(deadAir);
+        deadAir = setTimeout(() => {
+          if (shouldBeListening && isListening && !currentSpeechText && !isSpeaking && !isProcessing) {
+            isListening = false;
+            createRecognition();
+            restartMicLoop();
+          }
+        }, 7000);
       };
 
       recognition.onresult = (event) => {
@@ -162,6 +173,8 @@
         }
         currentSpeechText = (final || interim).trim();
         if (currentSpeechText) {
+          clearTimeout(deadAir);
+          emptyCycles = 0;
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
           silenceTimer = setTimeout(submitSpokenText, 1100);
@@ -184,9 +197,15 @@
 
       recognition.onend = () => {
         isListening = false;
+        clearTimeout(deadAir);
         if (!isProcessing && currentSpeechText.length > 0) {
           submitSpokenText();
           return;
+        }
+        // lagatar 2 baar khali cycle = mic shayad "behra" ho gaya, naya instance lo
+        if (!isProcessing && !isSpeaking) {
+          emptyCycles++;
+          if (emptyCycles >= 2) { emptyCycles = 0; createRecognition(); }
         }
         restartMicLoop();
       };
@@ -196,6 +215,7 @@
     function stopMicPure() {
       isListening = false;
       clearTimeout(silenceTimer);
+      clearTimeout(deadAir);
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
@@ -315,7 +335,13 @@
       isProcessing = false;
       if (shouldBeListening) {
         updateUI('idle', '🎙️', 'STARTING', 'Mic starting...');
-        restartMicLoop();
+        // iOS: bolne ke baad audio session settle hone do, fir fresh mic instance lo
+        setTimeout(() => {
+          if (!shouldBeListening || isSpeaking || isProcessing) return;
+          emptyCycles = 0;
+          createRecognition();
+          restartMicLoop();
+        }, 900);
       } else {
         resetUI();
       }

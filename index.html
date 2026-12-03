@@ -63,6 +63,9 @@
     const USE_SERVER_TTS = false;
     // iOS audio trick. Pehle working version me ye nahi tha. Mic ke saath takraye to false hi rakho.
     const USE_SILENT_AUDIO = false;
+    // true = mic stream hamesha khula (iOS audio session ko record mode me rakhta hai)
+    // Agar awaaz bahut dheemi ho ya mic ulta atke to false karo.
+    const USE_MIC_STREAM = true;
 
     // ═══════════════ STATE ═══════════════
     let wakeLock = null;
@@ -76,6 +79,7 @@
     let restartTimer = null;
     let startWatch = null;
     let deadAir = null;
+    let micStream = null;
     let emptyCycles = 0;
     let speakGuard = null;
     let speakId = 0;
@@ -111,6 +115,27 @@
         wlStatus.innerText = 'STARK SHIELD: ENFORCED 🛡️';
         wlStatus.className = 'text-green-400 font-bold animate-pulse';
       } catch (e) {}
+    }
+
+    // ═══════════════ MIC STREAM (getUserMedia) ═══════════════
+    async function ensureMicStream() {
+      if (!USE_MIC_STREAM || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return;
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true }
+        });
+        micStream.getAudioTracks().forEach(t => t.addEventListener('ended', () => { micStream = null; }));
+      } catch (e) {
+        micStream = null;
+        subtitleText.innerText = 'mic stream: ' + (e.name || e);   // debug
+      }
+    }
+
+    function releaseMicStream() {
+      if (!micStream) return;
+      try { micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      micStream = null;
     }
 
     // ═══════════════ UI ═══════════════
@@ -253,7 +278,7 @@
     }
 
     // ═══════════════ TAP ═══════════════
-    coreButton.addEventListener('click', () => {
+    coreButton.addEventListener('click', async () => {
       startSilentAudio();   // iOS: tap ke andar hi hona chahiye
       acquireWakeLock();
 
@@ -271,6 +296,7 @@
         clearTimeout(restartTimer);
         stopMicPure();
         stopSpeech();
+        releaseMicStream();
         resetUI();
         return;
       }
@@ -283,6 +309,7 @@
           synth.speak(seed);
         } catch (e) {}
       }
+      await ensureMicStream();          // mic stream tap ke andar hi kholo
       restartMicLoop();
     });
 
@@ -425,6 +452,7 @@
 
     // ═══════════════ SELF-HEAL (har 3 sec) ═══════════════
     setInterval(() => {
+      if (shouldBeListening) ensureMicStream();
       if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) restartMicLoop();
     }, 3000);
 
@@ -472,6 +500,7 @@
       if (document.visibilityState !== 'visible') return;
       if (shouldBeListening) {
         acquireWakeLock();
+        ensureMicStream();
         if (silentAudio) silentAudio.play().catch(() => {});
         restartMicLoop();
       }

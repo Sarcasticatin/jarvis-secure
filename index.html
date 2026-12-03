@@ -340,11 +340,22 @@
         const u = new SpeechSynthesisUtterance(chunks[i++]);
         if (voice) u.voice = voice;
         u.volume = 1.0; u.rate = 1.05; u.pitch = 0.92;
-        u.onend = next;
-        u.onerror = next;
+        let started = false, done = false;
+        const advance = () => { if (done) return; done = true; next(); };
+        u.onstart = () => { started = true; };
+        u.onend = advance;
+        u.onerror = advance;
+        try { synth.resume(); } catch (e) {}
         synth.speak(u);
+        // iOS: 2.5 sec me bolna shuru na ho to is chunk ko skip karo, atakna nahi chahiye
+        setTimeout(() => {
+          if (id === speakId && !started && !done) {
+            try { synth.cancel(); } catch (e) {}
+            advance();
+          }
+        }, 2500);
       };
-      next();
+      setTimeout(next, 250);   // iOS: cancel() ke turant baad speak() chup rehta hai
     }
 
     async function speakWithServerVoice(text, id) {

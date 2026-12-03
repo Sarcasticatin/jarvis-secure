@@ -48,6 +48,8 @@
       <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
     </div>
 
+    <pre id="dbg" class="w-full text-left text-[8px] leading-tight text-zinc-600 max-h-16 overflow-hidden px-2"></pre>
+
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
@@ -80,6 +82,7 @@
     let startWatch = null;
     let deadAir = null;
     let micStream = null;
+    let mutedSince = 0;
     let emptyCycles = 0;
     let speakGuard = null;
     let speakId = 0;
@@ -93,6 +96,16 @@
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
     const subtitleText = document.getElementById('subtitleText');
+
+    // Chhota debug log (screen ke neeche). Screenshot bhejo to pata chalega mic ke saath kya hua.
+    const dbgEl = document.getElementById('dbg');
+    const dbgLines = [];
+    function dbg(msg) {
+      const t = new Date().toLocaleTimeString('en-GB', { hour12: false }).slice(3);
+      dbgLines.push(t + ' ' + msg);
+      if (dbgLines.length > 6) dbgLines.shift();
+      if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
+    }
 
     // ═══════════════ SILENT AUDIO (iOS audio session zinda rakhta hai) ═══════════════
     function startSilentAudio() {
@@ -120,12 +133,26 @@
     // ═══════════════ MIC STREAM (getUserMedia) ═══════════════
     async function ensureMicStream() {
       if (!USE_MIC_STREAM || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-      if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return;
+      // iOS bolne ke baad mic track ko "muted" kar deta hai. Thodi der wait, phir bhi muted ho to naya stream.
+      const tr = micStream && micStream.getAudioTracks()[0];
+      if (tr && tr.readyState === 'live') {
+        if (!tr.muted) { mutedSince = 0; return; }
+        if (!mutedSince) { mutedSince = Date.now(); dbg('track muted'); return; }
+        if (Date.now() - mutedSince < 4000) return;
+        dbg('still muted -> reacquire');
+        releaseMicStream();
+        mutedSince = 0;
+      }
       try {
         micStream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true }
         });
-        micStream.getAudioTracks().forEach(t => t.addEventListener('ended', () => { micStream = null; }));
+        micStream.getAudioTracks().forEach(t => {
+          t.addEventListener('ended',  () => { dbg('track ended'); micStream = null; });
+          t.addEventListener('mute',   () => dbg('track mute'));
+          t.addEventListener('unmute', () => dbg('track unmute'));
+        });
+        dbg('stream ok');
       } catch (e) {
         micStream = null;
         subtitleText.innerText = 'mic stream: ' + (e.name || e);   // debug
@@ -168,12 +195,16 @@
         } catch (e) {}
       }
       recognition = new SR();
+      dbg('new rec');
+      recognition.onaudiostart  = () => dbg('audio on');
+      recognition.onspeechstart = () => dbg('speech');
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
 
       recognition.onstart = () => {
         clearTimeout(startWatch);
+        dbg('start');
         isListening = true;
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
@@ -199,6 +230,7 @@
         currentSpeechText = (final || interim).trim();
         if (currentSpeechText) {
           clearTimeout(deadAir);
+          dbg('result');
           emptyCycles = 0;
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
@@ -208,6 +240,7 @@
 
       recognition.onerror = (event) => {
         isListening = false;
+        dbg('err ' + event.error);
         if (event.error !== 'no-speech' && event.error !== 'aborted') {
           subtitleText.innerText = 'mic: ' + event.error;   // debug
         }
@@ -222,6 +255,7 @@
 
       recognition.onend = () => {
         isListening = false;
+        dbg('end');
         clearTimeout(deadAir);
         if (!isProcessing && currentSpeechText.length > 0) {
           submitSpokenText();
@@ -357,6 +391,7 @@
 
     function finishSpeaking(id) {
       if (id !== speakId) return;
+      dbg('spoke done');
       clearTimeout(speakGuard);
       isSpeaking = false;
       isProcessing = false;

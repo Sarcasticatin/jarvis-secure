@@ -74,7 +74,8 @@ export default async function handler(req, res) {
   // ── Gemini (OpenAI-compatible endpoint) with fallback ─────
   async function callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs) {
     // temperature jaanbujhkar nahi bheja: Gemini 3.x me ye deprecated hai
-    const body = { model: modelName, messages, max_tokens: maxTokens };
+    // reasoning_effort 'low': Gemini 3.x ki thinking band nahi hoti, par kam ho sakti hai (tez jawab)
+    const body = { model: modelName, messages, max_tokens: maxTokens, reasoning_effort: 'low' };
     if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
 
     try {
@@ -98,9 +99,9 @@ export default async function handler(req, res) {
     const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
     if (!apiKey) throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
 
-    const candidates = opts.candidates || ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
-    const maxTokens  = opts.maxTokens  || 1000;
-    const timeoutMs  = opts.timeout    || 15000;
+    const candidates = opts.candidates || ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.5-flash'];
+    const maxTokens  = opts.maxTokens  || 600;
+    const timeoutMs  = opts.timeout    || 12000;
     let lastRes = null;
 
     for (const modelName of candidates) {

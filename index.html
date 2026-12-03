@@ -12,72 +12,68 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background-color: #000; color: #22d3ee; font-family: monospace; margin: 0; }
-    .jarvis-orb { transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease; }
+    .arc-reactor { transition: all 0.5s ease; }
 
-    @keyframes orb-pulse {
-      0%, 100% { transform: scale(1); box-shadow: 0 0 24px rgba(34,211,238,0.18); }
-      50% { transform: scale(1.03); box-shadow: 0 0 42px rgba(34,211,238,0.4); }
+    @keyframes pulse-glow {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 40px rgba(34,211,238,0.2); }
+      50% { transform: scale(1.05); box-shadow: 0 0 80px rgba(34,211,238,0.7); }
     }
-    @keyframes orb-spin { to { transform: rotate(360deg); } }
+    @keyframes spin-dashed { to { transform: rotate(360deg); } }
 
-    .status-listening {
-      animation: orb-pulse 1.8s infinite ease-in-out;
-      border-color: #ef4444 !important;
-      box-shadow: 0 0 32px rgba(239,68,68,0.25) !important;
-    }
-    .status-thinking {
-      animation: orb-spin 2.2s linear infinite;
-      border-style: dashed !important;
-      border-color: #f59e0b !important;
-    }
-    .status-speaking {
-      animation: orb-pulse 1.4s infinite ease-in-out;
-      border-color: #22d3ee !important;
-      box-shadow: 0 0 36px rgba(34,211,238,0.35) !important;
-    }
+    .status-listening { animation: pulse-glow 2s infinite ease-in-out; border-color: #ef4444 !important; background-color: rgba(239,68,68,0.05) !important; }
+    .status-thinking { animation: spin-dashed 4s linear infinite; border-style: dashed !important; border-color: #f59e0b !important; }
+    .status-speaking { animation: pulse-glow 1.5s infinite ease-in-out; border-color: #22d3ee !important; background-color: rgba(6,182,212,0.1) !important; }
   </style>
 </head>
 <body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden select-none">
 
-  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-10 gap-8 relative z-10">
+  <div class="flex flex-col items-center justify-between h-5/6 max-w-md w-full px-6 py-12 gap-12 relative z-10">
 
     <div class="text-center w-full">
-      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL</div>
-      <h1 class="text-lg font-bold tracking-widest text-cyan-400">JARVIS CORE</h1>
-      <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/25 to-transparent mt-2"></div>
+      <div class="text-[10px] text-cyan-500/60 tracking-widest uppercase mb-1">STARK PROTOCOL ACTIVATED</div>
+      <h1 class="text-xl font-bold tracking-widest text-cyan-400">JARVIS MAIN CORE</h1>
+      <div class="h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/30 to-transparent mt-3"></div>
     </div>
 
-    <button id="coreButton" type="button"
-      class="jarvis-orb cursor-pointer w-44 h-44 rounded-full border border-cyan-500/30 bg-zinc-950/80 flex flex-col items-center justify-center text-center p-4 focus:outline-none">
-      <span id="coreIcon" class="text-2xl mb-1.5">🎙️</span>
-      <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-cyan-300">TAP TO START</span>
-    </button>
+    <div id="coreButton" class="arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]">
+      <div id="innerRing" class="w-52 h-52 rounded-full border border-zinc-800 flex items-center justify-center transition-all duration-500">
+        <div class="w-36 h-36 rounded-full border-2 border-zinc-700 flex flex-col items-center justify-center text-center p-4">
+          <span id="coreIcon" class="text-2xl mb-2">🎙️</span>
+          <span id="coreStatusText" class="text-[10px] tracking-widest uppercase font-bold text-zinc-500">TAP TO START</span>
+        </div>
+      </div>
+    </div>
 
-    <div class="w-full text-center max-h-24 overflow-y-auto px-3">
+    <div class="w-full text-center max-h-24 overflow-y-auto px-4">
       <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
     </div>
 
-    <pre id="dbg" class="w-full text-left text-[8px] leading-tight text-zinc-600 max-h-14 overflow-hidden px-2"></pre>
+    <pre id="dbg" class="w-full text-left text-[8px] leading-tight text-zinc-600 max-h-16 overflow-hidden px-2"></pre>
 
-    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-3 px-2">
-      <div id="wlStatus" class="text-cyan-500/70 font-bold">SHIELD: IDLE 💤</div>
-      <div>MODE: PWA</div>
-      <div>CORE: V4.5 🧠</div>
+    <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
+      <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
+      <div>MODE: PWA_ACTIVE</div>
+      <div>CORE: V4.3 🧠</div>
     </div>
 
   </div>
 
   <script>
     // ═══════════════ CONFIG ═══════════════
+    // false = browser voice (Safari me stable, purane smooth version jaisa)
+    // true  = /api/speech wali server voice (agar Safari block kare to apne aap browser voice par fallback)
     const USE_SERVER_TTS = false;
-    const USE_SILENT_AUDIO = false;
+    // iOS audio trick. Pehle working version me ye nahi tha. Mic ke saath takraye to false hi rakho.
+    const USE_SILENT_AUDIO = true;
+    // true = mic stream hamesha khula (iOS audio session ko record mode me rakhta hai)
+    // Agar awaaz bahut dheemi ho ya mic ulta atke to false karo.
     const USE_MIC_STREAM = false;
 
     // ═══════════════ STATE ═══════════════
     let wakeLock = null;
-    let recognition = null;
+    let recognition = null;          // EK hi instance, baar-baar reuse hota hai
     let isListening = false;
-    let shouldBeListening = false;
+    let shouldBeListening = false;   // true = Jarvis "always on" hai, jab tak dobara tap na karo
     let isProcessing = false;
     let isSpeaking = false;
     let currentSpeechText = '';
@@ -86,11 +82,12 @@
     let startWatch = null;
     let deadAir = null;
     let micStream = null;
+    let mutedSince = 0;
+    let emptyCycles = 0;
     let speakGuard = null;
     let speakId = 0;
     let currentAudio = null;
     let silentAudio = null;
-    let cachedVoices = [];
     let conversationHistory = [];
 
     const synth = window.speechSynthesis || null;
@@ -100,9 +97,10 @@
     const coreStatusText = document.getElementById('coreStatusText');
     const subtitleText = document.getElementById('subtitleText');
 
+    // Chhota debug log (screen ke neeche). Screenshot bhejo to pata chalega mic ke saath kya hua.
     const dbgEl = document.getElementById('dbg');
     const dbgLines = [];
-    let lastChange = Date.now();
+    let lastChange = Date.now();   // mic ka last event, watchdog ke liye
     function dbg(msg) {
       const t = new Date().toLocaleTimeString('en-GB', { hour12: false }).slice(3);
       lastChange = Date.now();
@@ -111,23 +109,17 @@
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
-    function loadVoices() {
-      if (!synth) return;
-      const list = synth.getVoices();
-      if (list && list.length) cachedVoices = list;
-    }
-    if (synth) {
-      loadVoices();
-      synth.addEventListener('voiceschanged', loadVoices);
-    }
-
-    // ═══════════════ SILENT AUDIO ═══════════════
+    // ═══════════════ SILENT AUDIO (iOS audio session zinda rakhta hai) ═══════════════
     function startSilentAudio() {
       if (!USE_SILENT_AUDIO) return;
       if (silentAudio) { silentAudio.play().catch(() => {}); return; }
       silentAudio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==");
       silentAudio.loop = true;
       silentAudio.volume = 0.01;
+      // iOS kabhi isse rok deta hai (call, TTS, mic). Jab tak Jarvis ON hai, wapas chala do.
+      silentAudio.addEventListener('pause', () => {
+        if (shouldBeListening) silentAudio.play().catch(() => {});
+      });
       silentAudio.play().catch(() => {});
     }
 
@@ -140,21 +132,37 @@
           wakeLock = null;
           if (shouldBeListening && document.visibilityState === 'visible') acquireWakeLock();
         });
-        wlStatus.innerText = 'SHIELD: ACTIVE 🛡️';
-        wlStatus.className = 'text-green-400 font-bold';
+        wlStatus.innerText = 'STARK SHIELD: ENFORCED 🛡️';
+        wlStatus.className = 'text-green-400 font-bold animate-pulse';
       } catch (e) {}
     }
 
-    // ═══════════════ MIC STREAM ═══════════════
+    // ═══════════════ MIC STREAM (getUserMedia) ═══════════════
     async function ensureMicStream() {
       if (!USE_MIC_STREAM || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-      if (micStream && micStream.getAudioTracks()[0]?.readyState === 'live') return;
+      // iOS bolne ke baad mic track ko "muted" kar deta hai. Thodi der wait, phir bhi muted ho to naya stream.
+      const tr = micStream && micStream.getAudioTracks()[0];
+      if (tr && tr.readyState === 'live') {
+        if (!tr.muted) { mutedSince = 0; return; }
+        if (!mutedSince) { mutedSince = Date.now(); dbg('track muted'); return; }
+        if (Date.now() - mutedSince < 4000) return;
+        dbg('still muted -> reacquire');
+        releaseMicStream();
+        mutedSince = 0;
+      }
       try {
         micStream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true }
         });
+        micStream.getAudioTracks().forEach(t => {
+          t.addEventListener('ended',  () => { dbg('track ended'); micStream = null; });
+          t.addEventListener('mute',   () => dbg('track mute'));
+          t.addEventListener('unmute', () => dbg('track unmute'));
+        });
+        dbg('stream ok');
       } catch (e) {
         micStream = null;
+        subtitleText.innerText = 'mic stream: ' + (e.name || e);   // debug
       }
     }
 
@@ -166,24 +174,24 @@
 
     // ═══════════════ UI ═══════════════
     function updateUI(statusClass, icon, statusText, subtitle) {
-      coreButton.className = `jarvis-orb cursor-pointer w-44 h-44 rounded-full border bg-zinc-950/80 flex flex-col items-center justify-center text-center p-4 focus:outline-none status-${statusClass}`;
+      coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
       coreIcon.innerText = icon;
       coreStatusText.innerText = statusText;
       subtitleText.innerText = subtitle;
       subtitleText.className = statusClass === 'speaking'
-        ? 'text-sm text-cyan-300 font-medium leading-relaxed'
+        ? 'text-sm text-cyan-300 font-medium leading-relaxed animate-pulse'
         : 'text-sm text-zinc-400 font-medium leading-relaxed';
     }
 
     function resetUI() {
-      coreButton.className = 'jarvis-orb cursor-pointer w-44 h-44 rounded-full border border-cyan-500/30 bg-zinc-950/80 flex flex-col items-center justify-center text-center p-4 focus:outline-none';
+      coreButton.className = 'arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border border-cyan-500/20 shadow-[inset_0_0_20px_rgba(6,182,212,0.1)]';
       coreIcon.innerText = '🎙️';
       coreStatusText.innerText = 'TAP TO START';
       subtitleText.innerText = 'SYSTEM STANDBY';
       subtitleText.className = 'text-sm text-zinc-400 font-medium leading-relaxed';
     }
 
-    // ═══════════════ SPEECH RECOGNITION ═══════════════
+    // ═══════════════ SPEECH RECOGNITION (single instance) ═══════════════
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     function createRecognition() {
       if (!SR) return;
@@ -195,6 +203,8 @@
       }
       recognition = new SR();
       dbg('new rec');
+      recognition.onaudiostart  = () => dbg('audio on');
+      recognition.onspeechstart = () => dbg('speech');
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
@@ -206,16 +216,15 @@
         currentSpeechText = '';
         updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
         acquireWakeLock();
-
+        // Dead-air guard: 7 sec tak kuch na sunai de to mic instance reset karo
         clearTimeout(deadAir);
         deadAir = setTimeout(() => {
           if (shouldBeListening && isListening && !currentSpeechText && !isSpeaking && !isProcessing) {
             isListening = false;
-            try { recognition.abort(); } catch (e) {}
             createRecognition();
-            restartMicLoop(150);
+            restartMicLoop();
           }
-        }, 6000);
+        }, 7000);
       };
 
       recognition.onresult = (event) => {
@@ -229,23 +238,26 @@
         if (currentSpeechText) {
           clearTimeout(deadAir);
           dbg('result');
+          emptyCycles = 0;
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
-          silenceTimer = setTimeout(submitSpokenText, 750);
+          silenceTimer = setTimeout(submitSpokenText, 1500);
         }
       };
 
       recognition.onerror = (event) => {
         isListening = false;
         dbg('err ' + event.error);
+        if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          subtitleText.innerText = 'mic: ' + event.error;   // debug
+        }
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           shouldBeListening = false;
-          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Safari Settings me mic allow karo.');
+          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Safari Settings me microphone permission allow karo.');
           return;
         }
-        if (shouldBeListening && !isSpeaking && !isProcessing) {
-          restartMicLoop(250);
-        }
+        // no-speech / aborted / network: bas dobara sunna shuru
+        restartMicLoop();
       };
 
       recognition.onend = () => {
@@ -256,9 +268,12 @@
           submitSpokenText();
           return;
         }
-        if (shouldBeListening && !isSpeaking && !isProcessing) {
-          restartMicLoop(200);
+        // lagatar 2 baar khali cycle = mic shayad "behra" ho gaya, naya instance lo
+        if (!isProcessing && !isSpeaking) {
+          emptyCycles++;
+          if (emptyCycles >= 2) { emptyCycles = 0; createRecognition(); }
         }
+        restartMicLoop();
       };
     }
     createRecognition();
@@ -270,25 +285,25 @@
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
-    function restartMicLoop(delay = 200) {
+    function restartMicLoop() {
       if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
-        try {
-          recognition.start();
-        } catch (e) {
+        try { recognition.start(); }
+        catch (e) {                       // iOS: purana instance atka hua hai -> naya banao
           createRecognition();
           try { recognition.start(); } catch (e2) {}
         }
+        // watchdog: 2.5s me mic start na ho to naya instance
         clearTimeout(startWatch);
         startWatch = setTimeout(() => {
           if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
             createRecognition();
             try { recognition.start(); } catch (e) {}
           }
-        }, 2000);
-      }, delay);
+        }, 2500);
+      }, 250);
     }
 
     function submitSpokenText() {
@@ -296,10 +311,7 @@
       if (isProcessing || isSpeaking) return;
       const text = currentSpeechText.trim();
       currentSpeechText = '';
-      if (!text) {
-        restartMicLoop(150);
-        return;
-      }
+      if (!text) { restartMicLoop(); return; }
       isProcessing = true;
       stopMicPure();
       subtitleText.innerText = `You: "${text}"`;
@@ -308,21 +320,21 @@
 
     // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', async () => {
-      loadVoices();
-      startSilentAudio();
+      startSilentAudio();   // iOS: tap ke andar hi hona chahiye
       acquireWakeLock();
 
-      if (isSpeaking) {
-        finishSpeaking(speakId);
+      if (isSpeaking) {                 // bolte waqt tap = chup + turant sunna
+        stopSpeech();
+        shouldBeListening = true;
+        restartMicLoop();
         return;
       }
       if (isProcessing) return;
 
-      if (shouldBeListening) {
+      if (shouldBeListening) {          // dobara tap = band
         shouldBeListening = false;
         currentSpeechText = '';
         clearTimeout(restartTimer);
-        clearTimeout(startWatch);
         stopMicPure();
         stopSpeech();
         releaseMicStream();
@@ -331,7 +343,7 @@
         return;
       }
 
-      shouldBeListening = true;
+      shouldBeListening = true;         // pehla tap = hamesha ON
       if (synth) {
         try {
           const seed = new SpeechSynthesisUtterance(' ');
@@ -339,8 +351,8 @@
           synth.speak(seed);
         } catch (e) {}
       }
-      await ensureMicStream();
-      restartMicLoop(120);
+      await ensureMicStream();          // mic stream tap ke andar hi kholo
+      restartMicLoop();
     });
 
     // ═══════════════ BACKEND ═══════════════
@@ -351,7 +363,7 @@
 
       try {
         const ctrl = new AbortController();
-        const abortTimer = setTimeout(() => ctrl.abort(), 20000);
+        const abortTimer = setTimeout(() => ctrl.abort(), 25000);   // server atke to bhi app na atke
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -368,26 +380,24 @@
           speak(reply);
         } else {
           isProcessing = false;
-          restartMicLoop(200);
+          restartMicLoop();
         }
       } catch (err) {
         isProcessing = false;
         updateUI('idle', '⚠️', 'ERROR', 'Telemetry stream lost.');
-        if (shouldBeListening) restartMicLoop(1200);
+        setTimeout(restartMicLoop, 2000);
       }
     }
 
     // ═══════════════ SPEAK ═══════════════
     function stopSpeech() {
-      speakId++;
+      speakId++;                         // purane callbacks ko invalid kar do
       clearTimeout(speakGuard);
       if (currentAudio) {
         try { currentAudio.pause(); currentAudio.src = ''; } catch (e) {}
         currentAudio = null;
       }
-      if (synth) {
-        try { synth.cancel(); } catch (e) {}
-      }
+      if (synth) { try { synth.cancel(); } catch (e) {} }
       isSpeaking = false;
     }
 
@@ -398,71 +408,51 @@
       isSpeaking = false;
       isProcessing = false;
       if (shouldBeListening) {
-        restartMicLoop(120);
+        updateUI('idle', '🎙️', 'STANDBY', '');
+        // purane smooth version jaisa: wahi mic instance, silent audio chalta rahe, seedha restart
+        if (silentAudio) silentAudio.play().catch(() => {});
+        emptyCycles = 0;
+        restartMicLoop();
       } else {
         resetUI();
       }
     }
 
-    function pickMaleVoice() {
-      loadVoices();
-      const voices = cachedVoices;
-      const femaleHints = ['samantha', 'victoria', 'kate', 'moira', 'fiona', 'serena', 'tessa', 'karen', 'google uk english female', 'female'];
-      const maleHints = ['daniel', 'arthur', 'oliver', 'malcolm', 'gordon', 'rishi', 'aaron', 'fred', 'alex', 'male'];
-
-      const isFemale = (v) => femaleHints.some(h => (v.name || '').toLowerCase().includes(h));
-      const isMale   = (v) => !isFemale(v) && maleHints.some(h => (v.name || '').toLowerCase().includes(h));
-
-      return voices.find(v => v.lang.startsWith('en-GB') && isMale(v))
-          || voices.find(v => v.lang.startsWith('en-IN') && isMale(v))
-          || voices.find(v => v.lang.startsWith('en') && isMale(v))
-          || voices.find(v => v.lang.startsWith('en-GB') && !isFemale(v))
-          || voices.find(v => v.lang.startsWith('en') && !isFemale(v))
-          || voices[0]
-          || null;
+    function pickVoice() {
+      const voices = synth ? synth.getVoices() : [];
+      return voices.find(v => v.lang === 'en-GB' && (v.name.includes('Daniel') || v.name.includes('Siri')))
+          || voices.find(v => v.lang.startsWith('en-GB'))
+          || voices.find(v => v.lang.startsWith('en'));
     }
 
     function speakWithBrowserVoice(text, id) {
       if (!synth) { finishSpeaking(id); return; }
-      const voice = pickMaleVoice();
-      const cleanText = text.replace(/\s+/g, ' ').trim();
-
-      try { synth.cancel(); } catch (e) {}
-
-      const u = new SpeechSynthesisUtterance(cleanText);
-      if (voice) u.voice = voice;
-      u.lang = voice?.lang || 'en-GB';
-      u.volume = 1.0;
-      u.rate = 1.0;
-      u.pitch = 0.88;
-
-      let settled = false;
-      let started = false;
-      const done = () => {
-        if (settled || id !== speakId) return;
-        settled = true;
-        finishSpeaking(id);
-      };
-
-      u.onstart = () => { started = true; };
-      u.onend = done;
-      u.onerror = done;
-
-      setTimeout(() => {
-        if (id !== speakId || settled) return;
+      // lambe reply ko sentences me todo (iOS long-speech bug)
+      const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
+      const voice = pickVoice();
+      let i = 0;
+      const next = () => {
+        if (id !== speakId) return;
+        if (i >= chunks.length) { finishSpeaking(id); return; }
+        const u = new SpeechSynthesisUtterance(chunks[i++]);
+        if (voice) u.voice = voice;
+        u.volume = 1.0; u.rate = 1.05; u.pitch = 0.92;
+        let started = false, done = false;
+        const advance = () => { if (done) return; done = true; next(); };
+        u.onstart = () => { started = true; };
+        u.onend = advance;
+        u.onerror = advance;
         try { synth.resume(); } catch (e) {}
-        try {
-          synth.speak(u);
-        } catch (e) {
-          done();
-          return;
-        }
+        synth.speak(u);
+        // iOS: 2.5 sec me bolna shuru na ho to is chunk ko skip karo, atakna nahi chahiye
         setTimeout(() => {
-          if (id === speakId && !started && !settled) {
-            done();
+          if (id === speakId && !started && !done) {
+            try { synth.cancel(); } catch (e) {}
+            advance();
           }
-        }, 1800);
-      }, 120);
+        }, 2500);
+      };
+      setTimeout(next, 250);   // iOS: cancel() ke turant baad speak() chup rehta hai
     }
 
     async function speakWithServerVoice(text, id) {
@@ -494,8 +484,8 @@
       isProcessing = false;
       updateUI('speaking', '🔊', 'JARVIS', text);
 
-      const guardMs = Math.min(Math.max(text.length * 70 + 2500, 4000), 18000);
-      speakGuard = setTimeout(() => finishSpeaking(id), guardMs);
+      // Safety net: agar koi callback na aaye to bhi app atke nahi
+      speakGuard = setTimeout(() => finishSpeaking(id), Math.min(Math.max(text.length * 100 + 6000, 8000), 120000));
 
       if (USE_SERVER_TTS) {
         const ok = await speakWithServerVoice(text, id);
@@ -504,19 +494,20 @@
       speakWithBrowserVoice(text, id);
     }
 
-    // ═══════════════ SELF-HEAL ═══════════════
+    // ═══════════════ SELF-HEAL (har 3 sec) ═══════════════
+    // Hard watchdog: Jarvis ON hai, na bol raha, na process kar raha, aur mic 6 sec se band = zabardasti restart
     setInterval(() => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
-      if (!isListening && Date.now() - lastChange > 5000) {
+      if (!isListening && Date.now() - lastChange > 6000) {
         dbg('watchdog restart');
         createRecognition();
-        restartMicLoop(100);
+        try { recognition.start(); } catch (e) {}
       }
     }, 2000);
 
     setInterval(() => {
       if (shouldBeListening) ensureMicStream();
-      if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) restartMicLoop(200);
+      if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) restartMicLoop();
     }, 3000);
 
     // ═══════════════ POKE (har 15 min) ═══════════════
@@ -561,20 +552,16 @@
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      loadVoices();
       if (shouldBeListening) {
         acquireWakeLock();
         ensureMicStream();
         if (silentAudio) silentAudio.play().catch(() => {});
-        restartMicLoop(200);
+        restartMicLoop();
       }
       checkPendingSpeak();
     });
 
-    window.addEventListener('load', () => {
-      loadVoices();
-      setTimeout(checkPendingSpeak, 1200);
-    });
+    window.addEventListener('load', () => setTimeout(checkPendingSpeak, 1200));
   </script>
 </body>
 </html>

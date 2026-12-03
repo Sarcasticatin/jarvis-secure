@@ -73,7 +73,8 @@ export default async function handler(req, res) {
 
   // ── Gemini (OpenAI-compatible endpoint) with fallback ─────
   async function callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs) {
-    const body = { model: modelName, messages, temperature: temp, max_tokens: maxTokens };
+    // temperature jaanbujhkar nahi bheja: Gemini 3.x me ye deprecated hai
+    const body = { model: modelName, messages, max_tokens: maxTokens };
     if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
 
     try {
@@ -97,9 +98,9 @@ export default async function handler(req, res) {
     const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
     if (!apiKey) throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
 
-    const candidates = opts.candidates || ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash'];
+    const candidates = opts.candidates || ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
     const maxTokens  = opts.maxTokens  || 1000;
-    const timeoutMs  = opts.timeout    || 9000;
+    const timeoutMs  = opts.timeout    || 15000;
     let lastRes = null;
 
     for (const modelName of candidates) {
@@ -290,7 +291,7 @@ If asked to modify yourself or any file: use the modify_self or update_code tool
           const rewrite = await gpt([
             { role: 'system', content: 'You are a precise code editor. Return ONLY the complete updated file content. No explanation. No markdown fences. No preamble. Just the raw code.' },
             { role: 'user',   content: `FILE PATH: ${args.file_path}\n\nCURRENT CODE:\n${currentCode}\n\nINSTRUCTIONS: ${args.instructions}\n\nReturn the complete modified file.` }
-          ], null, 0.15, { candidates: ['gemini-2.5-flash'], maxTokens: 16000, timeout: 40000 });
+          ], null, 0.15, { candidates: ['gemini-flash-latest'], maxTokens: 16000, timeout: 40000 });
 
           const newCode = rewrite.choices?.[0]?.message?.content || '';
           if (!newCode || newCode.length < 50) {

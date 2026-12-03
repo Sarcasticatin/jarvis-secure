@@ -53,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: HYBRID V4 🧠</div>
+      <div>CORE: V4.3 🧠</div>
     </div>
 
   </div>
@@ -100,8 +100,10 @@
     // Chhota debug log (screen ke neeche). Screenshot bhejo to pata chalega mic ke saath kya hua.
     const dbgEl = document.getElementById('dbg');
     const dbgLines = [];
+    let lastChange = Date.now();   // mic ka last event, watchdog ke liye
     function dbg(msg) {
       const t = new Date().toLocaleTimeString('en-GB', { hour12: false }).slice(3);
+      lastChange = Date.now();
       dbgLines.push(t + ' ' + msg);
       if (dbgLines.length > 6) dbgLines.shift();
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
@@ -239,7 +241,7 @@
           emptyCycles = 0;
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
-          silenceTimer = setTimeout(submitSpokenText, 1100);
+          silenceTimer = setTimeout(submitSpokenText, 1500);
         }
       };
 
@@ -301,7 +303,7 @@
             try { recognition.start(); } catch (e) {}
           }
         }, 2500);
-      }, 400);
+      }, 250);
     }
 
     function submitSpokenText() {
@@ -360,11 +362,15 @@
       if (conversationHistory.length > 20) conversationHistory.shift();
 
       try {
+        const ctrl = new AbortController();
+        const abortTimer = setTimeout(() => ctrl.abort(), 25000);   // server atke to bhi app na atke
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ history: conversationHistory })
+          body: JSON.stringify({ history: conversationHistory }),
+          signal: ctrl.signal
         });
+        clearTimeout(abortTimer);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const reply = (data.reply || '').trim();
@@ -402,7 +408,7 @@
       isSpeaking = false;
       isProcessing = false;
       if (shouldBeListening) {
-        updateUI('idle', '🎙️', 'STARTING', 'Mic starting...');
+        updateUI('idle', '🎙️', 'STANDBY', '');
         // purane smooth version jaisa: wahi mic instance, silent audio chalta rahe, seedha restart
         if (silentAudio) silentAudio.play().catch(() => {});
         emptyCycles = 0;
@@ -489,6 +495,16 @@
     }
 
     // ═══════════════ SELF-HEAL (har 3 sec) ═══════════════
+    // Hard watchdog: Jarvis ON hai, na bol raha, na process kar raha, aur mic 6 sec se band = zabardasti restart
+    setInterval(() => {
+      if (!shouldBeListening || isSpeaking || isProcessing) return;
+      if (!isListening && Date.now() - lastChange > 6000) {
+        dbg('watchdog restart');
+        createRecognition();
+        try { recognition.start(); } catch (e) {}
+      }
+    }, 2000);
+
     setInterval(() => {
       if (shouldBeListening) ensureMicStream();
       if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) restartMicLoop();

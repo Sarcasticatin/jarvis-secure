@@ -64,10 +64,10 @@
     // true  = /api/speech wali server voice (agar Safari block kare to apne aap browser voice par fallback)
     const USE_SERVER_TTS = false;
     // iOS audio trick. Pehle working version me ye nahi tha. Mic ke saath takraye to false hi rakho.
-    const USE_SILENT_AUDIO = false;
+    const USE_SILENT_AUDIO = true;
     // true = mic stream hamesha khula (iOS audio session ko record mode me rakhta hai)
     // Agar awaaz bahut dheemi ho ya mic ulta atke to false karo.
-    const USE_MIC_STREAM = true;
+    const USE_MIC_STREAM = false;
 
     // ═══════════════ STATE ═══════════════
     let wakeLock = null;
@@ -109,10 +109,15 @@
 
     // ═══════════════ SILENT AUDIO (iOS audio session zinda rakhta hai) ═══════════════
     function startSilentAudio() {
-      if (!USE_SILENT_AUDIO || silentAudio) return;
+      if (!USE_SILENT_AUDIO) return;
+      if (silentAudio) { silentAudio.play().catch(() => {}); return; }
       silentAudio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==");
       silentAudio.loop = true;
       silentAudio.volume = 0.01;
+      // iOS kabhi isse rok deta hai (call, TTS, mic). Jab tak Jarvis ON hai, wapas chala do.
+      silentAudio.addEventListener('pause', () => {
+        if (shouldBeListening) silentAudio.play().catch(() => {});
+      });
       silentAudio.play().catch(() => {});
     }
 
@@ -331,6 +336,7 @@
         stopMicPure();
         stopSpeech();
         releaseMicStream();
+        if (silentAudio) silentAudio.pause();
         resetUI();
         return;
       }
@@ -397,13 +403,10 @@
       isProcessing = false;
       if (shouldBeListening) {
         updateUI('idle', '🎙️', 'STARTING', 'Mic starting...');
-        // iOS: bolne ke baad audio session settle hone do, fir fresh mic instance lo
-        setTimeout(() => {
-          if (!shouldBeListening || isSpeaking || isProcessing) return;
-          emptyCycles = 0;
-          createRecognition();
-          restartMicLoop();
-        }, 900);
+        // purane smooth version jaisa: wahi mic instance, silent audio chalta rahe, seedha restart
+        if (silentAudio) silentAudio.play().catch(() => {});
+        emptyCycles = 0;
+        restartMicLoop();
       } else {
         resetUI();
       }

@@ -53,13 +53,13 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V5.3 🧠</div>
+      <div>CORE: V5.4 🧠</div>
     </div>
 
   </div>
 
   <script>
-    const USE_SERVER_TTS = false; 
+    const USE_SERVER_TTS = false;
     const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==";
 
     let wakeLock = null;
@@ -80,6 +80,11 @@
     let conversationHistory = [];
     let retryTimers = [];
     let audioCtx = null;
+
+    // ── Stuck state tracking ──
+    let speakingStartTime = 0;
+    let processingStartTime = 0;
+    let lastMicActivityTime = Date.now();
 
     const synth = window.speechSynthesis || null;
     const wlStatus = document.getElementById('wlStatus');
@@ -175,9 +180,13 @@
       recognition = new SR();
       dbg('new rec');
       
-      recognition.onaudiostart  = () => { updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...'); };
-      recognition.onsoundstart  = () => dbg('sound');
+      recognition.onaudiostart  = () => {
+        lastMicActivityTime = Date.now();
+        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+      };
+      recognition.onsoundstart  = () => { lastMicActivityTime = Date.now(); dbg('sound'); };
       recognition.onspeechstart = () => {
+          lastMicActivityTime = Date.now();
           updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
       };
       
@@ -187,6 +196,7 @@
 
       recognition.onstart = () => {
         clearTimeout(startWatch);
+        lastMicActivityTime = Date.now();
         dbg('start');
         startFails = 0;
         isListening = true;
@@ -198,6 +208,7 @@
 
       recognition.onresult = (event) => {
         if (isProcessing || isSpeaking) return;
+        lastMicActivityTime = Date.now();
         let interim = '', final = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           if (event.results[i].isFinal) final += event.results[i][0].transcript;
@@ -216,6 +227,7 @@
 
       recognition.onerror = (event) => {
         isListening = false;
+        lastMicActivityTime = Date.now();
         dbg('err ' + event.error);
         if (event.error !== 'no-speech' && event.error !== 'aborted') {
           subtitleText.innerText = 'mic: ' + event.error;
@@ -230,6 +242,7 @@
 
       recognition.onend = () => {
         isListening = false;
+        lastMicActivityTime = Date.now();
         dbg('end');
         clearTimeout(deadAir);
         if (!isProcessing && currentSpeechText.length > 0) {
@@ -304,6 +317,7 @@
       currentSpeechText = '';
       if (!text) { restartMicLoop(); return; }
       isProcessing = true;
+      processingStartTime = Date.now();
       stopMicPure();
       subtitleText.innerText = `You: "${text}"`;
       processCommand(text);
@@ -371,10 +385,12 @@
           speak(reply);
         } else {
           isProcessing = false;
+          processingStartTime = 0;
           restartMicLoop();
         }
       } catch (err) {
         isProcessing = false;
+        processingStartTime = 0;
         updateUI('idle', '⚠️', 'ERROR', 'Telemetry stream lost.');
         setTimeout(restartMicLoop, 2000);
       }
@@ -385,6 +401,7 @@
       clearTimeout(speakGuard);
       if (synth) { try { synth.cancel(); } catch (e) {} }
       isSpeaking = false;
+      speakingStartTime = 0;
     }
 
     function finishSpeaking(id) {
@@ -393,14 +410,15 @@
       dbg('spoke done');
       clearTimeout(speakGuard);
       isSpeaking = false;
+      speakingStartTime = 0;
       isProcessing = false;
+      processingStartTime = 0;
       
       if (shouldBeListening) {
         updateUI('idle', '🎙️', 'STANDBY', '');
         if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
         emptyCycles = 0;
         
-        // SPEED FIX: 1500ms se kam karke 500ms kar diya taaki jaldi Listening me aaye
         setTimeout(() => {
             if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
                 scheduleEscalatingRetry();
@@ -414,7 +432,6 @@
     function scheduleEscalatingRetry() {
       retryTimers.forEach(t => clearTimeout(t));
       retryTimers = [];
-      // SPEED FIX: Pehla retry turant (0ms) hoga, phir 1000ms, phir 2000ms
       const delays = [0, 1000, 2000];
       let idx = 0;
       
@@ -524,7 +541,9 @@
       stopSpeech();
       const id = speakId;
       isSpeaking = true;
+      speakingStartTime = Date.now();
       isProcessing = false;
+      processingStartTime = 0;
       updateUI('speaking', '🔊', 'JARVIS', text);
 
       speakGuard = setTimeout(() => {
@@ -535,6 +554,7 @@
       speakWithBrowserVoice(text, id);
     }
 
+    // ═══════════════ WATCHDOG 1: Normal mic health ═══════════════
     setInterval(() => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (!isListening && Date.now() - lastChange > 6000) {
@@ -544,11 +564,49 @@
       }
     }, 2000);
 
-    // POKE LOGIC (Har 3 minute me check karega - testing ke liye)
+    // ═══════════════ WATCHDOG 2: STUCK STATE RECOVERY (NEW) ═══════════════
+    setInterval(() => {
+      if (!shouldBeListening) return;
+      const now = Date.now();
+
+      // isSpeaking stuck for > 45 sec
+      if (isSpeaking && speakingStartTime > 0 && now - speakingStartTime > 45000) {
+        dbg('⚠ speak stuck 45s');
+        try { synth && synth.cancel(); } catch (e) {}
+        speakId++;
+        isSpeaking = false;
+        speakingStartTime = 0;
+        isProcessing = false;
+        processingStartTime = 0;
+        clearTimeout(speakGuard);
+        scheduleEscalatingRetry();
+        return;
+      }
+
+      // isProcessing stuck for > 45 sec
+      if (isProcessing && processingStartTime > 0 && now - processingStartTime > 45000) {
+        dbg('⚠ process stuck 45s');
+        isProcessing = false;
+        processingStartTime = 0;
+        scheduleEscalatingRetry();
+        return;
+      }
+
+      // Mic dead for > 15 sec
+      if (!isListening && !isSpeaking && !isProcessing && now - lastMicActivityTime > 15000) {
+        dbg('⚠ mic dead 15s');
+        lastMicActivityTime = now;
+        createRecognition();
+        restartMicLoop(0);
+      }
+    }, 5000);
+
+    // ═══════════════ POKE (2 min for testing) ═══════════════
     setInterval(async () => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (document.visibilityState !== 'visible') return;
       if (currentSpeechText.length > 0) return;
+      dbg('poke check');
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -558,12 +616,13 @@
         if (!res.ok) return;
         const data = await res.json();
         if (data.speak && data.speak.trim()) {
+          dbg('poke fired');
           conversationHistory.push({ role: 'assistant', content: data.speak });
           if (conversationHistory.length > 20) conversationHistory.shift();
           speak(data.speak);
         }
       } catch (e) {}
-    }, 180000); // 15 min se badalkar 3 min kar diya testing ke liye
+    }, 120000); // 2 min
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;

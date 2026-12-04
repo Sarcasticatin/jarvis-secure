@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -54,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V4.6 🧠</div>
+      <div>CORE: V4.7 🧠</div>
     </div>
 
   </div>
@@ -63,12 +62,13 @@
     // ═══════════════ CONFIG ═══════════════
     // false = browser voice (Safari me stable, purane smooth version jaisa)
     // true  = /api/speech wali server voice (agar Safari block kare to apne aap browser voice par fallback)
-    const USE_SERVER_TTS = false;
+    const USE_SERVER_TTS = true;
     // iOS audio trick. Pehle working version me ye nahi tha. Mic ke saath takraye to false hi rakho.
     const USE_SILENT_AUDIO = false;
     // true = mic stream hamesha khula (iOS audio session ko record mode me rakhta hai)
     // Agar awaaz bahut dheemi ho ya mic ulta atke to false karo.
     const USE_MIC_STREAM = false;
+    const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==";
 
     // ═══════════════ STATE ═══════════════
     let wakeLock = null;
@@ -93,6 +93,22 @@
     let conversationHistory = [];
 
     const synth = window.speechSynthesis || null;
+
+    // Jarvis ki awaaz ke liye ek hi <audio> element. iOS me ye pehle tap ke andar 'unlock' karna padta hai,
+    // phir baad me bina tap ke bhi isi element se awaaz chal sakti hai.
+    const ttsAudio = new Audio();
+    ttsAudio.setAttribute('playsinline', '');
+    ttsAudio.preload = 'auto';
+    let ttsUnlocked = false;
+    function unlockTtsAudio() {
+      if (ttsUnlocked) return;
+      ttsUnlocked = true;
+      try {
+        ttsAudio.src = SILENT_WAV;
+        const p = ttsAudio.play();
+        if (p && p.then) p.then(() => { try { ttsAudio.pause(); } catch (e) {} }).catch(() => { ttsUnlocked = false; });
+      } catch (e) { ttsUnlocked = false; }
+    }
     const wlStatus = document.getElementById('wlStatus');
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
@@ -339,6 +355,7 @@
     // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', async () => {
       startSilentAudio();   // iOS: tap ke andar hi hona chahiye
+      unlockTtsAudio();
       setAudioSession('play-and-record', true);
       acquireWakeLock();
 
@@ -395,6 +412,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const reply = (data.reply || '').trim();
+        if (data.meta) dbg(String(data.meta.model || '?').replace('gemini-', '') + ' ' + data.meta.ms + 'ms');
 
         if (reply) {
           conversationHistory.push({ role: 'assistant', content: reply });
@@ -414,10 +432,7 @@
     function stopSpeech() {
       speakId++;                         // purane callbacks ko invalid kar do
       clearTimeout(speakGuard);
-      if (currentAudio) {
-        try { currentAudio.pause(); currentAudio.src = ''; } catch (e) {}
-        currentAudio = null;
-      }
+      try { ttsAudio.onended = null; ttsAudio.onerror = null; ttsAudio.pause(); } catch (e) {}
       if (synth) { try { synth.cancel(); } catch (e) {} }
       isSpeaking = false;
     }
@@ -501,21 +516,29 @@
 
     async function speakWithServerVoice(text, id) {
       try {
+        const t0 = Date.now();
+        const ctrl = new AbortController();
+        const to = setTimeout(() => ctrl.abort(), 9000);
         const res = await fetch('/api/speech', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text })
+          body: JSON.stringify({ text }),
+          signal: ctrl.signal
         });
-        if (!res.ok || id !== speakId) return false;
+        clearTimeout(to);
+        if (!res.ok) { dbg('tts ' + res.status + ' -> browser voice'); return false; }
+        if (id !== speakId) return false;
         const blob = await res.blob();
+        if (id !== speakId) return false;
+        dbg('tts ' + (Date.now() - t0) + 'ms');
         const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        currentAudio = audio;
-        audio.onended = () => { URL.revokeObjectURL(url); finishSpeaking(id); };
-        audio.onerror = () => { URL.revokeObjectURL(url); finishSpeaking(id); };
-        await audio.play();
+        ttsAudio.onended = () => { URL.revokeObjectURL(url); finishSpeaking(id); };
+        ttsAudio.onerror = () => { URL.revokeObjectURL(url); dbg('audio err'); finishSpeaking(id); };
+        ttsAudio.src = url;
+        await ttsAudio.play();
         return true;
       } catch (e) {
+        dbg('tts fail ' + (e && e.name ? e.name : '') + ' -> browser voice');
         return false;
       }
     }
@@ -533,6 +556,7 @@
       // Safety net: koi callback na aaye to bhi app atke nahi (pehle 8 sec+ tha)
       speakGuard = setTimeout(() => {
         try { synth && synth.cancel(); } catch (e) {}
+        try { ttsAudio.pause(); } catch (e) {}
         finishSpeaking(id);
       }, Math.min(Math.max(text.length * 90 + 4000, 6000), 90000));
 

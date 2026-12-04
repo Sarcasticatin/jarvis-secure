@@ -53,15 +53,15 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V5.7 🧠</div>
+      <div>CORE: V5.9 🧠</div>
     </div>
 
   </div>
 
   <script>
-    const USE_SERVER_TTS = false;
-    const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==";
-
+    // 🔥 PREMIUM VOICE (Edge TTS) ON KAR DIYA HAI
+    const USE_SERVER_TTS = true; 
+    
     let wakeLock = null;
     let recognition = null;
     let isListening = false;
@@ -80,6 +80,7 @@
     let conversationHistory = [];
     let retryTimers = [];
     let audioCtx = null;
+    let currentAudioSource = null; 
 
     let speakingStartTime = 0;
     let processingStartTime = 0;
@@ -113,7 +114,7 @@
             const gain = audioCtx.createGain();
             gain.gain.value = 0;
             osc.connect(gain);
-            gain.connect(audioCtx.destination);
+            osc.connect(audioCtx.destination);
             osc.start();
             dbg('AudioCtx ON');
           }
@@ -398,7 +399,13 @@
     function stopSpeech() {
       speakId++;
       clearTimeout(speakGuard);
-      if (synth) { try { synth.cancel(); } catch (e) {} }
+      try { synth && synth.cancel(); } catch (e) {}
+      
+      if (currentAudioSource) {
+        try { currentAudioSource.stop(); } catch(e){}
+        currentAudioSource = null;
+      }
+      
       isSpeaking = false;
       speakingStartTime = 0;
     }
@@ -459,22 +466,57 @@
       attempt();
     }
 
-    // ── Smart Voice Loader (Focusing on Natural Indian English) ──
+    // ── Web Audio API Server Voice Player (Edge TTS) ──
+    async function speakWithServerVoice(text, id) {
+      try {
+        dbg('fetching voice...');
+        const t0 = Date.now();
+        
+        // 🔥 Yahan /api/chat par type: 'tts' bheja gaya hai
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'tts', text: text })
+        });
+        
+        if (!res.ok) { dbg('tts ' + res.status + ' -> fallback'); return false; }
+        if (id !== speakId) return true;
+        
+        const arrayBuffer = await res.arrayBuffer();
+        dbg('tts ' + (Date.now() - t0) + 'ms');
+
+        if (!audioCtx) initAudioContext();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        
+        const source = audioCtx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(audioCtx.destination);
+        currentAudioSource = source;
+        
+        source.onended = () => { 
+          currentAudioSource = null;
+          finishSpeaking(id); 
+        };
+        
+        source.start(0);
+        return true;
+      } catch (e) {
+        dbg('tts fail -> browser voice');
+        return false;
+      }
+    }
+
+    // ── Fallback Browser Voice (Agar server fail ho jaye) ──
     let inVoice = null;
-    
     function loadVoice() {
       if (!synth) return;
       const voices = synth.getVoices();
       if (!voices.length) return;
-      
-      // Rishi (en-IN) sabse natural lagta hai Hinglish ke liye
       inVoice = voices.find(v => v.lang.includes('en-IN') || v.lang.includes('en_IN')) || 
-                voices.find(v => v.name.includes('Rishi')) ||
-                voices.find(v => v.name.includes('Daniel'));
-      
-      dbg(`Voice: ${inVoice ? inVoice.name : 'Default'}`);
+                voices.find(v => v.name.includes('Rishi')) || null;
     }
-    
     if (synth) {
       loadVoice();
       if (synth.addEventListener) synth.addEventListener('voiceschanged', loadVoice);
@@ -484,70 +526,38 @@
       if (!synth) { finishSpeaking(id); return; }
       if (!inVoice) loadVoice();
       
-      const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
-      let i = 0;
-      let poll = null;
-      let keepAlive = null;
+      const u = new SpeechSynthesisUtterance(text);
+      if (inVoice) { u.voice = inVoice; u.lang = 'en-IN'; } else { u.lang = 'en-IN'; }
+      u.volume = 1.0; u.rate = 1.05; u.pitch = 1.1;
       
-      const next = () => {
+      let started = false, done = false;
+      let poll = null;
+      
+      const advance = () => {
+        if (done) return;
+        done = true;
         clearInterval(poll);
-        clearInterval(keepAlive);
-        if (id !== speakId) return;
-        if (i >= chunks.length) { finishSpeaking(id); return; }
-        
-        const currentText = chunks[i++];
-        const u = new SpeechSynthesisUtterance(currentText);
-        
-        // हम हमेशा Indian English (Rishi) वॉइस यूज़ करेंगे क्योंकि यह Hinglish के लिए परफेक्ट है
-        if (inVoice) {
-          u.voice = inVoice;
-          u.lang = 'en-IN';
-        } else {
-          u.lang = 'en-IN';
-        }
-
-        // 🎵 Natural flow settings (रोबोटिक नहीं लगेगा)
-        u.volume = 1.0; 
-        u.rate = 1.05; // थोड़ा तेज़ (1.0 से 1.05 कर दिया)
-        u.pitch = 1.1; // थोड़ा पिच बढ़ाया ताकि आवाज़ जान आए
-        
-        let started = false, done = false;
-        const advance = () => {
-          if (done) return;
-          done = true;
-          clearInterval(poll);
-          clearInterval(keepAlive);
-          next();
-        };
-        
-        u.onstart = () => { started = true; };
-        u.onend = advance;
-        u.onerror = advance;
-        
-        try { synth.resume(); } catch (e) {}
-        synth.speak(u);
-
-        keepAlive = setInterval(() => {
-          if (!synth.speaking) { clearInterval(keepAlive); return; }
-          try { synth.pause(); synth.resume(); } catch (e) {}
-        }, 10000);
-
-        const t0 = Date.now();
-        poll = setInterval(() => {
-          if (id !== speakId) { clearInterval(poll); clearInterval(keepAlive); return; }
-          const busy = synth.speaking || synth.pending;
-          if (busy) started = true;
-          if (started && !busy) advance();
-          else if (!started && Date.now() - t0 > 3000) {
-            try { synth.cancel(); } catch (e) {}
-            advance();
-          }
-        }, 150);
+        finishSpeaking(id);
       };
-      setTimeout(next, 150);
+      
+      u.onstart = () => { started = true; };
+      u.onend = advance;
+      u.onerror = advance;
+      
+      try { synth.resume(); } catch (e) {}
+      synth.speak(u);
+
+      const t0 = Date.now();
+      poll = setInterval(() => {
+        if (id !== speakId) { clearInterval(poll); return; }
+        const busy = synth.speaking || synth.pending;
+        if (busy) started = true;
+        if (started && !busy) advance();
+        else if (!started && Date.now() - t0 > 3000) { advance(); }
+      }, 150);
     }
 
-    function speak(text) {
+    async function speak(text) {
       stopMicPure();
       stopSpeech();
       const id = speakId;
@@ -559,9 +569,15 @@
 
       speakGuard = setTimeout(() => {
         try { synth && synth.cancel(); } catch (e) {}
+        if (currentAudioSource) try { currentAudioSource.stop(); } catch(e){}
         finishSpeaking(id);
       }, Math.min(Math.max(text.length * 90 + 4000, 6000), 90000));
 
+      if (USE_SERVER_TTS) {
+        const ok = await speakWithServerVoice(text, id);
+        if (ok || id !== speakId) return;
+      }
+      
       speakWithBrowserVoice(text, id);
     }
 
@@ -581,6 +597,7 @@
       if (isSpeaking && speakingStartTime > 0 && now - speakingStartTime > 45000) {
         dbg('⚠ speak stuck 45s');
         try { synth && synth.cancel(); } catch (e) {}
+        if (currentAudioSource) try { currentAudioSource.stop(); } catch(e){}
         speakId++;
         isSpeaking = false;
         speakingStartTime = 0;
@@ -608,7 +625,6 @@
     }, 5000);
 
     let lastPokeTime = Date.now();
-    
     async function pokeCheck() {
       const now = Date.now();
       if (now - lastPokeTime < 100000) {

@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -53,7 +54,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V4.5 🧠</div>
+      <div>CORE: V4.6 🧠</div>
     </div>
 
   </div>
@@ -136,6 +137,17 @@
         wlStatus.innerText = 'STARK SHIELD: ENFORCED 🛡️';
         wlStatus.className = 'text-green-400 font-bold animate-pulse';
       } catch (e) {}
+    }
+
+    // ═══════════════ AUDIO SESSION (iOS Safari) ═══════════════
+    // TTS ke baad iOS session ko sirf 'playback' me chhod deta hai -> mic bahra. Yahan hum use wapas 'play-and-record' batate hain.
+    function setAudioSession(type, log) {
+      let ok = false;
+      try {
+        if ('audioSession' in navigator) { navigator.audioSession.type = type; ok = true; }
+      } catch (e) {}
+      if (log) dbg('as:' + (ok ? navigator.audioSession.type : 'NA'));
+      return ok;
     }
 
     // ═══════════════ MIC STREAM (getUserMedia) ═══════════════
@@ -292,6 +304,7 @@
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
+        setAudioSession('play-and-record');
         try { synth && synth.cancel(); } catch (e) {}     // bachi hui TTS audio session chhod de
         try { recognition.start(); }
         catch (e) {
@@ -326,6 +339,7 @@
     // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', async () => {
       startSilentAudio();   // iOS: tap ke andar hi hona chahiye
+      setAudioSession('play-and-record', true);
       acquireWakeLock();
 
       if (isSpeaking) {                 // bolte waqt tap = chup + turant sunna
@@ -418,6 +432,7 @@
       if (shouldBeListening) {
         updateUI('idle', '🎙️', 'STANDBY', '');          // LISTENING tabhi jab mic sach me audio pakde
         if (silentAudio) silentAudio.play().catch(() => {});
+        setAudioSession('play-and-record', true);
         emptyCycles = 0;
         restartMicLoop(450);
       } else {
@@ -513,6 +528,7 @@
       isProcessing = false;
       updateUI('speaking', '🔊', 'JARVIS', text);
       if (silentAudio) { try { silentAudio.pause(); } catch (e) {} }   // iOS: TTS aur silent loop takrate the
+      setAudioSession('playback');                                       // bolte waqt loud speaker
 
       // Safety net: koi callback na aaye to bhi app atke nahi (pehle 8 sec+ tha)
       speakGuard = setTimeout(() => {
@@ -587,6 +603,7 @@
       if (document.visibilityState !== 'visible') return;
       if (shouldBeListening) {
         acquireWakeLock();
+        setAudioSession('play-and-record');
         ensureMicStream();
         if (silentAudio) silentAudio.play().catch(() => {});
         restartMicLoop();

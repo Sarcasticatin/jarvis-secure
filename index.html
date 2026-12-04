@@ -53,15 +53,15 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V4.8 🧠</div>
+      <div>CORE: V4.9 🧠</div>
     </div>
 
   </div>
 
   <script>
     // ═══════════════ CONFIG ═══════════════
-    // false = browser voice (Safari/iOS pe stable, purane smooth version jaisa) ✅ RECOMMENDED
-    // true  = /api/speech wali server voice (iOS pe mic ko mute kar sakta hai — "stuck in listening" bug)
+    // false = browser voice (iOS Safari pe STABLE — ye main fix hai)
+    // true  = /api/speech wali server voice (iOS pe mic mute ho jaata hai = "stuck in listening" bug)
     const USE_SERVER_TTS = false;
     const USE_SILENT_AUDIO = false;
     const USE_MIC_STREAM = false;
@@ -88,6 +88,8 @@
     let currentAudio = null;
     let silentAudio = null;
     let conversationHistory = [];
+    let micPrimed = false;         // getUserMedia priming — sirf ek baar
+    let retryTimers = [];          // escalating retry ke timers
 
     const synth = window.speechSynthesis || null;
 
@@ -214,8 +216,7 @@
     // ═══════════════ SPEECH RECOGNITION ═══════════════
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    // Recurring deadAir — agar mic "LISTENING" pe atka hai aur koi result/end nahi aa raha
-    // to 8 sec baad force reset. Partial result aaya ho to aur intezaar karta hai.
+    // Recurring deadAir — partial result ke baad bhi recover hota hai
     function scheduleDeadAir() {
       clearTimeout(deadAir);
       deadAir = setTimeout(() => {
@@ -300,7 +301,6 @@
           submitSpokenText();
           return;
         }
-        // Khaali cycle (koi result nahi aaya) — count karo, 3 ke baad hard reset
         if (!isProcessing && !isSpeaking) emptyCycles++;
         restartMicLoop();
       };
@@ -314,11 +314,26 @@
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
+    // getUserMedia priming — sirf ek baar. iOS ka audio session "jagane" me help karta hai.
+    async function primeMic() {
+      if (micPrimed) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micPrimed = true; return; }
+      micPrimed = true;
+      try {
+        dbg('priming mic');
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach(t => t.stop());
+        dbg('primed');
+      } catch (e) {
+        dbg('prime fail ' + (e && e.name ? e.name : ''));
+      }
+    }
+
     function restartMicLoop(delay = 400) {
       if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
       dbg(`st S${isSpeaking?1:0} P${isProcessing?1:0} W${shouldBeListening?1:0} E${emptyCycles}`);
       clearTimeout(restartTimer);
-      restartTimer = setTimeout(() => {
+      restartTimer = setTimeout(async () => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
         setAudioSession('play-and-record');
 
@@ -328,6 +343,8 @@
           emptyCycles = 0;
           createRecognition();
         }
+
+        await primeMic();
 
         try { synth && synth.cancel(); } catch (e) {}
         try { recognition.start(); }
@@ -378,6 +395,8 @@
         shouldBeListening = false;
         currentSpeechText = '';
         clearTimeout(restartTimer);
+        retryTimers.forEach(t => clearTimeout(t));
+        retryTimers = [];
         stopMicPure();
         stopSpeech();
         releaseMicStream();
@@ -394,6 +413,7 @@
           synth.speak(seed);
         } catch (e) {}
       }
+      await primeMic();
       await ensureMicStream();
       restartMicLoop();
     });
@@ -444,6 +464,35 @@
       isSpeaking = false;
     }
 
+    // Escalating retry — WebKit bug 317741 bypass
+    // TTS ke baad mic zombie ho jaata hai. Har delay pe retry karo — koi ek toh kaam karega.
+    function scheduleEscalatingRetry() {
+      retryTimers.forEach(t => clearTimeout(t));
+      retryTimers = [];
+      const delays = [500, 1200, 2500, 4000];
+      let idx = 0;
+      const attempt = () => {
+        if (!shouldBeListening) return;
+        if (isListening || isSpeaking || isProcessing) return;   // already recovered
+        if (idx >= delays.length) {
+          dbg('retry exhausted');
+          return;
+        }
+        const d = delays[idx++];
+        dbg(`retry in ${d}ms`);
+        const t = setTimeout(() => {
+          if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
+          // force reset — recognition state ko clean karo
+          try { recognition && recognition.abort(); } catch (e) {}
+          isListening = false;
+          restartMicLoop(0);
+          attempt();
+        }, d);
+        retryTimers.push(t);
+      };
+      attempt();
+    }
+
     function finishSpeaking(id) {
       if (id !== speakId) return;
       speakId++;
@@ -456,8 +505,7 @@
         if (silentAudio) silentAudio.play().catch(() => {});
         setAudioSession('play-and-record', true);
         emptyCycles = 0;
-        // iOS ko audio session switch karne ka poora time do (450ms kaafi nahi tha)
-        restartMicLoop(1200);
+        scheduleEscalatingRetry();
       } else {
         resetUI();
       }
@@ -491,23 +539,38 @@
       const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
       let i = 0;
       let poll = null;
+      let keepAlive = null;
       const next = () => {
         clearInterval(poll);
+        clearInterval(keepAlive);
         if (id !== speakId) return;
         if (i >= chunks.length) { finishSpeaking(id); return; }
         const u = new SpeechSynthesisUtterance(chunks[i++]);
         if (jarvisVoice) { u.voice = jarvisVoice; u.lang = jarvisVoice.lang; } else { u.lang = 'en-GB'; }
         u.volume = 1.0; u.rate = 1.0; u.pitch = 0.92;
         let started = false, done = false;
-        const advance = () => { if (done) return; done = true; clearInterval(poll); next(); };
+        const advance = () => {
+          if (done) return;
+          done = true;
+          clearInterval(poll);
+          clearInterval(keepAlive);
+          next();
+        };
         u.onstart = () => { started = true; };
         u.onend = advance;
         u.onerror = advance;
         try { synth.resume(); } catch (e) {}
         synth.speak(u);
+
+        // Chromium/Edge: speechSynthesis onend bug ke liye keep-alive (har 14s pe pause/resume)
+        keepAlive = setInterval(() => {
+          if (!synth.speaking) { clearInterval(keepAlive); return; }
+          try { synth.pause(); synth.resume(); } catch (e) {}
+        }, 14000);
+
         const t0 = Date.now();
         poll = setInterval(() => {
-          if (id !== speakId) { clearInterval(poll); return; }
+          if (id !== speakId) { clearInterval(poll); clearInterval(keepAlive); return; }
           const busy = synth.speaking || synth.pending;
           if (busy) started = true;
           if (started && !busy) advance();
@@ -587,7 +650,7 @@
       if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) restartMicLoop();
     }, 3000);
 
-    // ═══════════════ POKE (har 15 min) ═══════════════
+    // ═══════════════ POKE ═══════════════
     setInterval(async () => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (document.visibilityState !== 'visible') return;

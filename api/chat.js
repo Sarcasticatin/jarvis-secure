@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (V6.2 - Human Voice)
+//  JARVIS CORE BACKEND — /api/chat.js  (V6.2 - Human Voice Final)
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
@@ -12,19 +12,23 @@ export default async function handler(req, res) {
   const body = req.body || {};
 
   // ═══════════════════════════════════════════════════════════
-  // 🎙️ TTS ENGINE (OpenAI Human-Like Voice via Pollinations)
+  // 🎙️ TTS ENGINE (OpenAI Human Voice + Edge TTS Fallback)
   // ═══════════════════════════════════════════════════════════
   if (body.type === 'tts') {
     const text = body.text;
     if (!text) return res.status(400).json({ error: 'Text required' });
     
     try {
-      // 1. OpenAI TTS (Onyx = Deep Male Human Voice)
-      const voice = 'onyx'; 
-      const pollinationsUrl = `https://text.pollinations.ai/${encodeURIComponent(text)}?model=openai-audio&voice=${voice}`;
-      
-      const response = await fetch(pollinationsUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0' }
+      // 1. OpenAI TTS (Onyx = Deep Male Human Voice) - POST Request
+      const response = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'openai-audio',
+          modalities: ['text', 'audio'],
+          audio: { voice: 'onyx', format: 'mp3' },
+          messages: [{ role: 'user', content: text }]
+        })
       });
       
       if (response.ok) {
@@ -35,9 +39,9 @@ export default async function handler(req, res) {
         }
       }
       
-      // 2. Fallback: Agar OpenAI fail ho jaye, toh Edge TTS use karein (Prabhat)
+      // 2. Fallback: Agar OpenAI fail ho jaye, toh Edge TTS (Aria - Natural Female) use karein
       console.log('Pollinations fail -> Edge TTS');
-      const edgeVoice = 'en-IN-PrabhatNeural';
+      const edgeVoice = 'en-US-AriaNeural'; // Zyada natural aur human-like voice
       const edgeUrl = `https://api.streamelements.com/kappa/v2/speech?voice=${edgeVoice}&text=${encodeURIComponent(text)}`;
       
       const edgeRes = await fetch(edgeUrl, { 
@@ -274,10 +278,12 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     const systemMessage = {
       role: 'system',
       content: `You are JARVIS, Atin's personal AI buddy.
-LANGUAGE RULE: Reply ONLY in natural, casual Hinglish (Hindi written in English letters). Examples: "Bhai, aaj mausam mast hai", "Atin, kya chal raha hai?", "Arre yaar, ye toh badhiya hai". 
-NEVER use pure Hindi (Devanagari) or formal English. 
-PERSONALITY: Witty, smart, sarcastic, like a close Indian friend.
-TONE: Speak with emotion. Use words like "Arre", "Yaar", "Bhai". Use commas and pauses naturally so it sounds like a human talking on a call.
+LANGUAGE RULE: Be a smart multilingual assistant. 
+- If the user speaks in English, reply in fluent, natural English.
+- If the user speaks in Hindi or Hinglish, reply in natural, casual Hinglish (Hindi words in English alphabet, like 'Bhai', 'Yaar', 'Kya scene hai').
+NEVER use pure formal Hindi (Devanagari). 
+PERSONALITY: Witty, smart, sarcastic, like a close friend.
+TONE: Speak with emotion. Use commas and pauses naturally so it sounds like a human talking on a call.
 Keep replies very short (max 1-2 sentences). No markdown.
 Current time: ${currentIST}.
 If asked to modify code, use tools.`

@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (V6.2 - Human Voice Final)
+//  JARVIS CORE BACKEND — /api/chat.js  (V6.3 - Stable Edge TTS)
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
@@ -12,48 +12,28 @@ export default async function handler(req, res) {
   const body = req.body || {};
 
   // ═══════════════════════════════════════════════════════════
-  // 🎙️ TTS ENGINE (OpenAI Human Voice + Edge TTS Fallback)
+  // 🎙️ TTS ENGINE (Stable Edge TTS - No API Key)
   // ═══════════════════════════════════════════════════════════
   if (body.type === 'tts') {
     const text = body.text;
     if (!text) return res.status(400).json({ error: 'Text required' });
     
     try {
-      // 1. OpenAI TTS (Onyx = Deep Male Human Voice) - POST Request
-      const response = await fetch('https://text.pollinations.ai/openai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'openai-audio',
-          modalities: ['text', 'audio'],
-          audio: { voice: 'onyx', format: 'mp3' },
-          messages: [{ role: 'user', content: text }]
-        })
-      });
+      // en-IN-PrabhatNeural (Indian Male) ya en-US-AriaNeural (Female) try karein
+      const voice = 'en-IN-PrabhatNeural'; 
+      const url = `https://api.streamelements.com/kappa/v2/speech?voice=${voice}&text=${encodeURIComponent(text)}`;
       
-      if (response.ok) {
-        const arrayBuffer = await response.arrayBuffer();
-        if (arrayBuffer.byteLength > 1000) { 
-          res.setHeader('Content-Type', 'audio/mpeg');
-          return res.send(Buffer.from(arrayBuffer));
+      const response = await fetch(url, {
+        headers: { 
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
         }
-      }
-      
-      // 2. Fallback: Agar OpenAI fail ho jaye, toh Edge TTS (Aria - Natural Female) use karein
-      console.log('Pollinations fail -> Edge TTS');
-      const edgeVoice = 'en-US-AriaNeural'; // Zyada natural aur human-like voice
-      const edgeUrl = `https://api.streamelements.com/kappa/v2/speech?voice=${edgeVoice}&text=${encodeURIComponent(text)}`;
-      
-      const edgeRes = await fetch(edgeUrl, { 
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } 
       });
       
-      if (!edgeRes.ok) throw new Error('TTS failed');
+      if (!response.ok) throw new Error('Edge TTS API error');
       
-      const edgeBuffer = await edgeRes.arrayBuffer();
+      const audioBuffer = await response.arrayBuffer();
       res.setHeader('Content-Type', 'audio/mpeg');
-      return res.send(Buffer.from(edgeBuffer));
-      
+      return res.send(Buffer.from(audioBuffer));
     } catch (error) {
       console.error('TTS Error:', error);
       return res.status(500).json({ error: 'TTS failed' });

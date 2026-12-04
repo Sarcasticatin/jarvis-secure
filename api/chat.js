@@ -1,8 +1,7 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (FINAL)
-//  Keys sirf Vercel Environment Variables me rakho:
-//  Gemini_Api_Key, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
-//  TAVILY_KEY, GITHUB_HARDCODED_TOKEN, GITHUB_HARDCODED_REPO
+//  JARVIS CORE BACKEND — /api/chat.js  (V5.3)
+//  Keys: Gemini_Api_Key, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
+//        TAVILY_KEY, GITHUB_HARDCODED_TOKEN, GITHUB_HARDCODED_REPO
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead)\b/;
@@ -73,8 +72,6 @@ export default async function handler(req, res) {
 
   // ── Gemini (OpenAI-compatible endpoint) with fallback ─────
   async function callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs) {
-    // temperature jaanbujhkar nahi bheja: Gemini 3.x me ye deprecated hai
-    // reasoning_effort 'low': Gemini 3.x ki thinking band nahi hoti, par kam ho sakti hai (tez jawab)
     const body = { model: modelName, messages, max_tokens: maxTokens, reasoning_effort: 'low' };
     if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
 
@@ -95,7 +92,7 @@ export default async function handler(req, res) {
     }
   }
 
-  let lastMeta = null;   // kaun sa model, kitne ms (frontend ke debug log ke liye)
+  let lastMeta = null;
 
   async function gpt(messages, tools = null, temp = 0.4, opts = {}) {
     const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
@@ -128,7 +125,11 @@ export default async function handler(req, res) {
 
     // ══ 1. FOREGROUND POKE ═══════════════════════════════════
     if (body.type === 'poke') {
-      if (Math.random() > 0.55) return res.status(200).json({ speak: null });
+      // ✅ FIX: Pehle 55% chance tha ki wo chup rahe. Ab sirf 20% (80% bar bolega).
+      if (Math.random() > 0.8) {
+        console.log('[POKE] Skipped (random)');
+        return res.status(200).json({ speak: null });
+      }
 
       let memory = [];
       try {
@@ -158,6 +159,7 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       ], null, 0.95);
 
       const speak = pokeData.choices?.[0]?.message?.content?.trim() || null;
+      console.log('[POKE] Generated:', speak);
       return res.status(200).json({ speak });
     }
 
@@ -334,6 +336,7 @@ If asked to modify yourself or any file: use the modify_self or update_code tool
       await redisCmd(['SET', 'jarvis_permanent_memory', JSON.stringify(cloudHistory.slice(-20))]);
     }
 
+    console.log('[CHAT] Reply:', finalReply);
     return res.status(200).json({ reply: finalReply, meta: lastMeta });
 
   } catch (err) {

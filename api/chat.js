@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (TTS + Hinglish)
+//  JARVIS CORE BACKEND — /api/chat.js  (V6.0 - TTS + Hinglish)
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
@@ -21,7 +21,13 @@ export default async function handler(req, res) {
       // 'en-IN-PrabhatNeural' (Male), 'en-IN-NeerjaNeural' (Female)
       const voice = 'en-IN-PrabhatNeural'; 
       const url = `https://api.streamelements.com/kappa/v2/speech?voice=${voice}&text=${encodeURIComponent(text)}`;
-      const response = await fetch(url);
+      
+      const response = await fetch(url, {
+        headers: {
+          // API block na kare isliye user-agent bheja hai
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        }
+      });
       
       if (!response.ok) throw new Error('Edge TTS API error');
       

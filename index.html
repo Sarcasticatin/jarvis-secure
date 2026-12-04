@@ -53,16 +53,14 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V4.9 🧠</div>
+      <div>CORE: V5.0 🧠</div>
     </div>
 
   </div>
 
   <script>
     // ═══════════════ CONFIG ═══════════════
-    // false = browser voice (iOS Safari pe STABLE — ye main fix hai)
-    // true  = /api/speech wali server voice (iOS pe mic mute ho jaata hai = "stuck in listening" bug)
-    const USE_SERVER_TTS = false;
+    const USE_SERVER_TTS = false; // false = browser voice (iOS Safari ke liye sabse stable)
     const USE_SILENT_AUDIO = false;
     const USE_MIC_STREAM = false;
     const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==";
@@ -79,33 +77,19 @@
     let restartTimer = null;
     let startWatch = null;
     let deadAir = null;
-    let micStream = null;
-    let mutedSince = 0;
     let emptyCycles = 0;
     let startFails = 0;
     let speakGuard = null;
     let speakId = 0;
-    let currentAudio = null;
-    let silentAudio = null;
     let conversationHistory = [];
-    let micPrimed = false;         // getUserMedia priming — sirf ek baar
-    let retryTimers = [];          // escalating retry ke timers
+    let micPrimed = false;
+    let retryTimers = [];
+
+    // Web Audio API (iOS Audio Session को जिंदा रखने के लिए)
+    let audioCtx = null;
+    let silentOscillator = null;
 
     const synth = window.speechSynthesis || null;
-
-    const ttsAudio = new Audio();
-    ttsAudio.setAttribute('playsinline', '');
-    ttsAudio.preload = 'auto';
-    let ttsUnlocked = false;
-    function unlockTtsAudio() {
-      if (ttsUnlocked) return;
-      ttsUnlocked = true;
-      try {
-        ttsAudio.src = SILENT_WAV;
-        const p = ttsAudio.play();
-        if (p && p.then) p.then(() => { try { ttsAudio.pause(); } catch (e) {} }).catch(() => { ttsUnlocked = false; });
-      } catch (e) { ttsUnlocked = false; }
-    }
     const wlStatus = document.getElementById('wlStatus');
     const coreButton = document.getElementById('coreButton');
     const coreIcon = document.getElementById('coreIcon');
@@ -123,20 +107,36 @@
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
-    // ═══════════════ SILENT AUDIO ═══════════════
-    function startSilentAudio() {
-      if (!USE_SILENT_AUDIO) return;
-      if (silentAudio) { silentAudio.play().catch(() => {}); return; }
-      silentAudio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==");
-      silentAudio.loop = true;
-      silentAudio.volume = 0.01;
-      silentAudio.addEventListener('pause', () => {
-        if (shouldBeListening && !isSpeaking) silentAudio.play().catch(() => {});
-      });
-      silentAudio.play().catch(() => {});
+    // ═══════════════ AUDIO CONTEXT (Main Fix) ═══════════════
+    // iOS पर माइक्रोफोन को TTS के बाद जिंदा रखने का यही सही तरीका है।
+    function initAudioContext() {
+      if (!audioCtx) {
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            audioCtx = new AC();
+            // एक साइलेंट आवाज़ पैदा करें ताकि iOS को लगे ऑडियो सेशन अभी भी एक्टिव है
+            silentOscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            gainNode.gain.value = 0; // वॉल्यूम 0 (साइलेंट)
+            silentOscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            silentOscillator.start();
+            dbg('AudioCtx ON');
+          }
+        } catch (e) { dbg('AudioCtx fail'); }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().then(() => dbg('AudioCtx resumed')).catch(() => {});
+      }
     }
 
-    // ═══════════════ WAKE LOCK ═══════════════
+    function setAudioSession(type, log) {
+      try {
+        if ('audioSession' in navigator) { navigator.audioSession.type = type; }
+      } catch (e) {}
+    }
+
     async function acquireWakeLock() {
       if (!('wakeLock' in navigator)) return;
       try {
@@ -150,48 +150,15 @@
       } catch (e) {}
     }
 
-    // ═══════════════ AUDIO SESSION ═══════════════
-    function setAudioSession(type, log) {
-      let ok = false;
+    async function primeMic() {
+      if (micPrimed) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micPrimed = true; return; }
+      micPrimed = true;
       try {
-        if ('audioSession' in navigator) { navigator.audioSession.type = type; ok = true; }
-      } catch (e) {}
-      if (log) dbg('as:' + (ok ? navigator.audioSession.type : 'NA'));
-      return ok;
-    }
-
-    // ═══════════════ MIC STREAM ═══════════════
-    async function ensureMicStream() {
-      if (!USE_MIC_STREAM || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-      const tr = micStream && micStream.getAudioTracks()[0];
-      if (tr && tr.readyState === 'live') {
-        if (!tr.muted) { mutedSince = 0; return; }
-        if (!mutedSince) { mutedSince = Date.now(); dbg('track muted'); return; }
-        if (Date.now() - mutedSince < 4000) return;
-        dbg('still muted -> reacquire');
-        releaseMicStream();
-        mutedSince = 0;
-      }
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true }
-        });
-        micStream.getAudioTracks().forEach(t => {
-          t.addEventListener('ended',  () => { dbg('track ended'); micStream = null; });
-          t.addEventListener('mute',   () => dbg('track mute'));
-          t.addEventListener('unmute', () => dbg('track unmute'));
-        });
-        dbg('stream ok');
-      } catch (e) {
-        micStream = null;
-        subtitleText.innerText = 'mic stream: ' + (e.name || e);
-      }
-    }
-
-    function releaseMicStream() {
-      if (!micStream) return;
-      try { micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-      micStream = null;
+        dbg('Priming mic');
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach(t => t.stop());
+      } catch (e) { dbg('Prime fail'); }
     }
 
     // ═══════════════ UI ═══════════════
@@ -216,17 +183,16 @@
     // ═══════════════ SPEECH RECOGNITION ═══════════════
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    // Recurring deadAir — partial result ke baad bhi recover hota hai
     function scheduleDeadAir() {
       clearTimeout(deadAir);
       deadAir = setTimeout(() => {
         if (!shouldBeListening || isSpeaking || isProcessing) return;
         if (!isListening) return;
         if (currentSpeechText) { scheduleDeadAir(); return; }
-        dbg('hung -> reset');
+        dbg('Hung -> reset');
         isListening = false;
         createRecognition();
-        restartMicLoop(700);
+        restartMicLoop(500);
       }, 8000);
     }
 
@@ -240,15 +206,14 @@
       }
       recognition = new SR();
       dbg('new rec');
-      recognition.onaudiostart  = () => {
-        dbg('audio on');
-        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
-      };
+      
+      recognition.onaudiostart  = () => { updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...'); };
       recognition.onsoundstart  = () => dbg('sound');
       recognition.onspeechstart = () => dbg('speech');
+      
       recognition.continuous = false;
       recognition.interimResults = true;
-      recognition.lang = 'en-US';
+      recognition.lang = 'en-IN'; // भारतीय लहजे के लिए बेहतर (चाहें तो en-US कर सकते हैं)
 
       recognition.onstart = () => {
         clearTimeout(startWatch);
@@ -287,7 +252,7 @@
         }
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           shouldBeListening = false;
-          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Safari Settings me microphone permission allow karo.');
+          updateUI('idle', '⚠️', 'MIC BLOCKED', 'Permission allow karo.');
           return;
         }
         restartMicLoop();
@@ -314,30 +279,16 @@
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
-    // getUserMedia priming — sirf ek baar. iOS ka audio session "jagane" me help karta hai.
-    async function primeMic() {
-      if (micPrimed) return;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micPrimed = true; return; }
-      micPrimed = true;
-      try {
-        dbg('priming mic');
-        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-        s.getTracks().forEach(t => t.stop());
-        dbg('primed');
-      } catch (e) {
-        dbg('prime fail ' + (e && e.name ? e.name : ''));
-      }
-    }
-
     function restartMicLoop(delay = 400) {
       if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
       dbg(`st S${isSpeaking?1:0} P${isProcessing?1:0} W${shouldBeListening?1:0} E${emptyCycles}`);
       clearTimeout(restartTimer);
       restartTimer = setTimeout(async () => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
+        
         setAudioSession('play-and-record');
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
 
-        // 3 consecutive khaali cycles = mic permanently mute, naya instance banao
         if (emptyCycles >= 3) {
           dbg('3 empty -> hard reset');
           emptyCycles = 0;
@@ -350,9 +301,10 @@
         try { recognition.start(); }
         catch (e) {
           startFails++;
-          dbg('start fail ' + (e && e.name ? e.name : ''));
+          dbg('start fail');
           if (startFails >= 3) { startFails = 0; createRecognition(); }
         }
+        
         clearTimeout(startWatch);
         startWatch = setTimeout(() => {
           if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
@@ -378,9 +330,8 @@
 
     // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', async () => {
-      startSilentAudio();
-      unlockTtsAudio();
-      setAudioSession('play-and-record', true);
+      initAudioContext(); // सबसे पहले ऑडियो सेशन अनलॉक करें
+      setAudioSession('play-and-record');
       acquireWakeLock();
 
       if (isSpeaking) {
@@ -396,11 +347,8 @@
         currentSpeechText = '';
         clearTimeout(restartTimer);
         retryTimers.forEach(t => clearTimeout(t));
-        retryTimers = [];
         stopMicPure();
         stopSpeech();
-        releaseMicStream();
-        if (silentAudio) silentAudio.pause();
         resetUI();
         return;
       }
@@ -414,7 +362,6 @@
         } catch (e) {}
       }
       await primeMic();
-      await ensureMicStream();
       restartMicLoop();
     });
 
@@ -459,38 +406,8 @@
     function stopSpeech() {
       speakId++;
       clearTimeout(speakGuard);
-      try { ttsAudio.onended = null; ttsAudio.onerror = null; ttsAudio.pause(); } catch (e) {}
       if (synth) { try { synth.cancel(); } catch (e) {} }
       isSpeaking = false;
-    }
-
-    // Escalating retry — WebKit bug 317741 bypass
-    // TTS ke baad mic zombie ho jaata hai. Har delay pe retry karo — koi ek toh kaam karega.
-    function scheduleEscalatingRetry() {
-      retryTimers.forEach(t => clearTimeout(t));
-      retryTimers = [];
-      const delays = [500, 1200, 2500, 4000];
-      let idx = 0;
-      const attempt = () => {
-        if (!shouldBeListening) return;
-        if (isListening || isSpeaking || isProcessing) return;   // already recovered
-        if (idx >= delays.length) {
-          dbg('retry exhausted');
-          return;
-        }
-        const d = delays[idx++];
-        dbg(`retry in ${d}ms`);
-        const t = setTimeout(() => {
-          if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
-          // force reset — recognition state ko clean karo
-          try { recognition && recognition.abort(); } catch (e) {}
-          isListening = false;
-          restartMicLoop(0);
-          attempt();
-        }, d);
-        retryTimers.push(t);
-      };
-      attempt();
     }
 
     function finishSpeaking(id) {
@@ -500,15 +417,50 @@
       clearTimeout(speakGuard);
       isSpeaking = false;
       isProcessing = false;
+      
       if (shouldBeListening) {
         updateUI('idle', '🎙️', 'STANDBY', '');
-        if (silentAudio) silentAudio.play().catch(() => {});
-        setAudioSession('play-and-record', true);
+        setAudioSession('play-and-record');
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
         emptyCycles = 0;
-        scheduleEscalatingRetry();
+        
+        // iOS WebKit Bug: TTS ख़त्म होने के बाद सेशन को 'playback' से 'record' में आने में टाइम लगता है।
+        // इसलिए 1.5 सेकंड का बफर दें, फिर माइक रीस्टार्ट करें।
+        setTimeout(() => {
+            if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
+                scheduleEscalatingRetry();
+            }
+        }, 1500);
       } else {
         resetUI();
       }
+    }
+
+    function scheduleEscalatingRetry() {
+      retryTimers.forEach(t => clearTimeout(t));
+      retryTimers = [];
+      const delays = [500, 1200, 2500];
+      let idx = 0;
+      
+      const attempt = () => {
+        if (!shouldBeListening) return;
+        if (isListening || isSpeaking || isProcessing) return; // रिकवर हो गया
+        if (idx >= delays.length) {
+          dbg('retry exhausted');
+          return;
+        }
+        const d = delays[idx++];
+        dbg(`retry in ${d}ms`);
+        const t = setTimeout(() => {
+          if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
+          try { recognition && recognition.abort(); } catch (e) {}
+          isListening = false;
+          restartMicLoop(0);
+          attempt(); // अगर फिर फेल हुआ तो अगला रिट्राई
+        }, d);
+        retryTimers.push(t);
+      };
+      attempt();
     }
 
     // ── Voice loader ──
@@ -536,18 +488,22 @@
     function speakWithBrowserVoice(text, id) {
       if (!synth) { finishSpeaking(id); return; }
       if (!jarvisVoice) loadVoice();
+      
       const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
       let i = 0;
       let poll = null;
       let keepAlive = null;
+      
       const next = () => {
         clearInterval(poll);
         clearInterval(keepAlive);
         if (id !== speakId) return;
         if (i >= chunks.length) { finishSpeaking(id); return; }
+        
         const u = new SpeechSynthesisUtterance(chunks[i++]);
         if (jarvisVoice) { u.voice = jarvisVoice; u.lang = jarvisVoice.lang; } else { u.lang = 'en-GB'; }
         u.volume = 1.0; u.rate = 1.0; u.pitch = 0.92;
+        
         let started = false, done = false;
         const advance = () => {
           if (done) return;
@@ -556,17 +512,19 @@
           clearInterval(keepAlive);
           next();
         };
+        
         u.onstart = () => { started = true; };
         u.onend = advance;
         u.onerror = advance;
+        
         try { synth.resume(); } catch (e) {}
         synth.speak(u);
 
-        // Chromium/Edge: speechSynthesis onend bug ke liye keep-alive (har 14s pe pause/resume)
+        // iOS bug: speechSynthesis अटक जाता है, इसे जगाए रखने के लिए हर 10 सेकंड में pause/resume
         keepAlive = setInterval(() => {
           if (!synth.speaking) { clearInterval(keepAlive); return; }
           try { synth.pause(); synth.resume(); } catch (e) {}
-        }, 14000);
+        }, 10000);
 
         const t0 = Date.now();
         poll = setInterval(() => {
@@ -583,35 +541,6 @@
       setTimeout(next, 150);
     }
 
-    async function speakWithServerVoice(text, id) {
-      try {
-        const t0 = Date.now();
-        const ctrl = new AbortController();
-        const to = setTimeout(() => ctrl.abort(), 9000);
-        const res = await fetch('/api/speech', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
-          signal: ctrl.signal
-        });
-        clearTimeout(to);
-        if (!res.ok) { dbg('tts ' + res.status + ' -> browser voice'); return false; }
-        if (id !== speakId) return false;
-        const blob = await res.blob();
-        if (id !== speakId) return false;
-        dbg('tts ' + (Date.now() - t0) + 'ms');
-        const url = URL.createObjectURL(blob);
-        ttsAudio.onended = () => { URL.revokeObjectURL(url); finishSpeaking(id); };
-        ttsAudio.onerror = () => { URL.revokeObjectURL(url); dbg('audio err'); finishSpeaking(id); };
-        ttsAudio.src = url;
-        await ttsAudio.play();
-        return true;
-      } catch (e) {
-        dbg('tts fail ' + (e && e.name ? e.name : '') + ' -> browser voice');
-        return false;
-      }
-    }
-
     async function speak(text) {
       stopMicPure();
       stopSpeech();
@@ -619,23 +548,17 @@
       isSpeaking = true;
       isProcessing = false;
       updateUI('speaking', '🔊', 'JARVIS', text);
-      if (silentAudio) { try { silentAudio.pause(); } catch (e) {} }
       setAudioSession('playback');
 
       speakGuard = setTimeout(() => {
         try { synth && synth.cancel(); } catch (e) {}
-        try { ttsAudio.pause(); } catch (e) {}
         finishSpeaking(id);
       }, Math.min(Math.max(text.length * 90 + 4000, 6000), 90000));
 
-      if (USE_SERVER_TTS) {
-        const ok = await speakWithServerVoice(text, id);
-        if (ok || id !== speakId) return;
-      }
       speakWithBrowserVoice(text, id);
     }
 
-    // ═══════════════ SELF-HEAL ═══════════════
+    // ═══════════════ WATCHDOG ═══════════════
     setInterval(() => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (!isListening && Date.now() - lastChange > 6000) {
@@ -645,64 +568,15 @@
       }
     }, 2000);
 
-    setInterval(() => {
-      if (shouldBeListening) ensureMicStream();
-      if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) restartMicLoop();
-    }, 3000);
-
-    // ═══════════════ POKE ═══════════════
-    setInterval(async () => {
-      if (!shouldBeListening || isSpeaking || isProcessing) return;
-      if (document.visibilityState !== 'visible') return;
-      if (currentSpeechText.length > 0) return;
-      try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'poke', history: conversationHistory })
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.speak && data.speak.trim()) {
-          conversationHistory.push({ role: 'assistant', content: data.speak });
-          if (conversationHistory.length > 20) conversationHistory.shift();
-          speak(data.speak);
-        }
-      } catch (e) {}
-    }, 900000);
-
-    // ═══════════════ PENDING SPEAK + VISIBILITY ═══════════════
-    async function checkPendingSpeak() {
-      if (isSpeaking || isProcessing) return;
-      try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'check_pending_speak' })
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.speak && data.speak.trim()) {
-          conversationHistory.push({ role: 'assistant', content: data.speak });
-          if (conversationHistory.length > 20) conversationHistory.shift();
-          speak(data.speak);
-        }
-      } catch (e) {}
-    }
-
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
       if (shouldBeListening) {
         acquireWakeLock();
         setAudioSession('play-and-record');
-        ensureMicStream();
-        if (silentAudio) silentAudio.play().catch(() => {});
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
         restartMicLoop();
       }
-      checkPendingSpeak();
     });
-
-    window.addEventListener('load', () => setTimeout(checkPendingSpeak, 1200));
   </script>
 </body>
 </html>

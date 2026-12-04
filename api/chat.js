@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (V6.3 - Stable Edge TTS)
+//  JARVIS CORE BACKEND — /api/chat.js  (V6.4 - Google TTS)
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
@@ -12,30 +12,38 @@ export default async function handler(req, res) {
   const body = req.body || {};
 
   // ═══════════════════════════════════════════════════════════
-  // 🎙️ TTS ENGINE (Stable Edge TTS - No API Key)
+  // 🎙️ TTS ENGINE (Google TTS - Super Fast & Stable)
   // ═══════════════════════════════════════════════════════════
   if (body.type === 'tts') {
     const text = body.text;
     if (!text) return res.status(400).json({ error: 'Text required' });
     
     try {
-      // en-IN-PrabhatNeural (Indian Male) ya en-US-AriaNeural (Female) try karein
-      const voice = 'en-IN-PrabhatNeural'; 
-      const url = `https://api.streamelements.com/kappa/v2/speech?voice=${voice}&text=${encodeURIComponent(text)}`;
+      // Google TTS (Fastest, 100% uptime, Indian English accent)
+      // Google TTS 200 characters tak fast kaam karta hai
+      const limitedText = text.substring(0, 200); 
+      const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(limitedText)}&tl=en-IN&client=tw-ob`;
+      
+      const controller = new AbortController();
+      // 3 second me timeout taaki app atke nahi
+      const timeoutId = setTimeout(() => controller.abort(), 3000); 
       
       const response = await fetch(url, {
         headers: { 
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-        }
+        },
+        signal: controller.signal
       });
+      clearTimeout(timeoutId);
       
-      if (!response.ok) throw new Error('Edge TTS API error');
+      if (!response.ok) throw new Error('Google TTS error');
       
       const audioBuffer = await response.arrayBuffer();
       res.setHeader('Content-Type', 'audio/mpeg');
       return res.send(Buffer.from(audioBuffer));
+      
     } catch (error) {
-      console.error('TTS Error:', error);
+      console.error('TTS Error:', error.message);
       return res.status(500).json({ error: 'TTS failed' });
     }
   }

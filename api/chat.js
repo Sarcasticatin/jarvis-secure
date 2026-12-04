@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (Hinglish Edition V2)
+//  JARVIS CORE BACKEND — /api/chat.js  (TTS + Hinglish)
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
@@ -8,6 +8,35 @@ const CANCEL_RE = /\b(no|cancel|stop|abort|never mind|nahi|ruk jao|band karo)\b/
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST')   return res.status(405).json({ error: 'Method not allowed' });
+
+  const body = req.body || {};
+
+  // ═══════════════════════════════════════════════════════════
+  // 🎙️ TTS ENGINE (Free Edge Neural Voice Integration)
+  // ═══════════════════════════════════════════════════════════
+  if (body.type === 'tts') {
+    const text = body.text;
+    if (!text) return res.status(400).json({ error: 'Text required' });
+    try {
+      // 'en-IN-PrabhatNeural' (Male), 'en-IN-NeerjaNeural' (Female)
+      const voice = 'en-IN-PrabhatNeural'; 
+      const url = `https://api.streamelements.com/kappa/v2/speech?voice=${voice}&text=${encodeURIComponent(text)}`;
+      const response = await fetch(url);
+      
+      if (!response.ok) throw new Error('Edge TTS API error');
+      
+      const audioBuffer = await response.arrayBuffer();
+      res.setHeader('Content-Type', 'audio/mpeg');
+      return res.send(Buffer.from(audioBuffer));
+    } catch (error) {
+      console.error('TTS Error:', error);
+      return res.status(500).json({ error: 'TTS failed' });
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // 🧠 STANDARD CHAT LOGIC START
+  // ═══════════════════════════════════════════════════════════
 
   async function fetchWithTimeout(url, options = {}, timeoutMs = 7000) {
     const controller = new AbortController();
@@ -67,8 +96,8 @@ export default async function handler(req, res) {
   }
 
   async function callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs) {
-    const body = { model: modelName, messages, max_tokens: maxTokens, reasoning_effort: 'low' };
-    if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
+    const reqBody = { model: modelName, messages, max_tokens: maxTokens, reasoning_effort: 'low' };
+    if (tools) { reqBody.tools = tools; reqBody.tool_choice = 'auto'; }
 
     try {
       const r = await fetchWithTimeout(
@@ -76,7 +105,7 @@ export default async function handler(req, res) {
         {
           method:  'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body:    JSON.stringify(body)
+          body:    JSON.stringify(reqBody)
         },
         timeoutMs
       );
@@ -116,8 +145,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    const body = req.body || {};
-
     if (body.type === 'poke') {
       if (Math.random() > 0.8) return res.status(200).json({ speak: null });
 
@@ -142,7 +169,7 @@ export default async function handler(req, res) {
           content: `You are JARVIS, Atin's personal AI. You talk like a smart, witty Indian friend.
 TONE: ${emotion}.
 TOPIC: ${topic}.
-RULE: Reply strictly in casual Hinglish (Hindi words in English alphabet, like 'Bhai', 'Yaar', 'Mast', 'Kya scene hai'). Do NOT use formal or pure Hindi (like 'कृपया' or 'अत्यंत'). Reference memory. One sentence only.
+RULE: Reply strictly in casual Hinglish (Hindi words in English alphabet, like 'Bhai', 'Yaar', 'Mast', 'Kya scene hai'). Do NOT use formal or pure Hindi. Reference memory. One sentence only.
 RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
         },
         { role: 'user', content: '[JARVIS initiates]' }
@@ -222,7 +249,6 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short'
     });
 
-    // 🔥 HINGLISH PROMPT (यह AI को देसी बनाएगा)
     const systemMessage = {
       role: 'system',
       content: `You are JARVIS, Atin's personal AI buddy.

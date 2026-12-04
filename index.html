@@ -53,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V4.3 🧠</div>
+      <div>CORE: V4.4 🧠</div>
     </div>
 
   </div>
@@ -118,7 +118,7 @@
       silentAudio.volume = 0.01;
       // iOS kabhi isse rok deta hai (call, TTS, mic). Jab tak Jarvis ON hai, wapas chala do.
       silentAudio.addEventListener('pause', () => {
-        if (shouldBeListening) silentAudio.play().catch(() => {});
+        if (shouldBeListening && !isSpeaking) silentAudio.play().catch(() => {});
       });
       silentAudio.play().catch(() => {});
     }
@@ -241,7 +241,7 @@
           emptyCycles = 0;
           subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
-          silenceTimer = setTimeout(submitSpokenText, 1500);
+          silenceTimer = setTimeout(submitSpokenText, final ? 500 : 1300);
         }
       };
 
@@ -285,7 +285,7 @@
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
-    function restartMicLoop() {
+    function restartMicLoop(delay = 250) {
       if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
@@ -303,7 +303,7 @@
             try { recognition.start(); } catch (e) {}
           }
         }, 2500);
-      }, 250);
+      }, delay);
     }
 
     function submitSpokenText() {
@@ -362,6 +362,7 @@
       if (conversationHistory.length > 20) conversationHistory.shift();
 
       try {
+        const t0 = Date.now();
         const ctrl = new AbortController();
         const abortTimer = setTimeout(() => ctrl.abort(), 25000);   // server atke to bhi app na atke
         const res = await fetch('/api/chat', {
@@ -371,6 +372,7 @@
           signal: ctrl.signal
         });
         clearTimeout(abortTimer);
+        dbg('server ' + (Date.now() - t0) + 'ms');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const reply = (data.reply || '').trim();
@@ -403,56 +405,79 @@
 
     function finishSpeaking(id) {
       if (id !== speakId) return;
+      speakId++;                         // is speech ke baaki callbacks ab ignore honge
       dbg('spoke done');
       clearTimeout(speakGuard);
       isSpeaking = false;
       isProcessing = false;
       if (shouldBeListening) {
-        updateUI('idle', '🎙️', 'STANDBY', '');
-        // purane smooth version jaisa: wahi mic instance, silent audio chalta rahe, seedha restart
+        // turant LISTENING dikhao, mic peeche se 120ms me start hota hai
+        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
         if (silentAudio) silentAudio.play().catch(() => {});
         emptyCycles = 0;
-        restartMicLoop();
+        restartMicLoop(120);
       } else {
         resetUI();
       }
     }
 
-    function pickVoice() {
-      const voices = synth ? synth.getVoices() : [];
-      return voices.find(v => v.lang === 'en-GB' && (v.name.includes('Daniel') || v.name.includes('Siri')))
-          || voices.find(v => v.lang.startsWith('en-GB'))
-          || voices.find(v => v.lang.startsWith('en'));
+    // ── Voice: ek baar chuno aur yaad rakho (pehle kabhi female, kabhi male aa jati thi) ──
+    let jarvisVoice = null;
+    function loadVoice() {
+      if (!synth) return;
+      const voices = synth.getVoices();
+      if (!voices.length) return;
+      const males = ['Daniel', 'Arthur', 'Oliver', 'Gordon', 'Rishi', 'Aaron', 'Fred', 'Alex'];
+      let v = null;
+      for (const n of males) {
+        v = voices.find(x => x.lang.startsWith('en') && x.name.includes(n));
+        if (v) break;
+      }
+      v = v || voices.find(x => x.lang.replace('_', '-').startsWith('en-GB')) || null;
+      const changed = (v ? v.name : '') !== (jarvisVoice ? jarvisVoice.name : '');
+      jarvisVoice = v;
+      if (changed) dbg('voice: ' + (v ? v.name : 'default'));
+    }
+    if (synth) {
+      loadVoice();
+      if (synth.addEventListener) synth.addEventListener('voiceschanged', loadVoice);
     }
 
     function speakWithBrowserVoice(text, id) {
       if (!synth) { finishSpeaking(id); return; }
+      if (!jarvisVoice) loadVoice();
       // lambe reply ko sentences me todo (iOS long-speech bug)
       const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
-      const voice = pickVoice();
       let i = 0;
+      let poll = null;
       const next = () => {
+        clearInterval(poll);
         if (id !== speakId) return;
         if (i >= chunks.length) { finishSpeaking(id); return; }
         const u = new SpeechSynthesisUtterance(chunks[i++]);
-        if (voice) u.voice = voice;
-        u.volume = 1.0; u.rate = 1.05; u.pitch = 0.92;
+        if (jarvisVoice) { u.voice = jarvisVoice; u.lang = jarvisVoice.lang; } else { u.lang = 'en-GB'; }
+        u.volume = 1.0; u.rate = 1.0; u.pitch = 0.92;
         let started = false, done = false;
-        const advance = () => { if (done) return; done = true; next(); };
+        const advance = () => { if (done) return; done = true; clearInterval(poll); next(); };
         u.onstart = () => { started = true; };
         u.onend = advance;
         u.onerror = advance;
         try { synth.resume(); } catch (e) {}
         synth.speak(u);
-        // iOS: 2.5 sec me bolna shuru na ho to is chunk ko skip karo, atakna nahi chahiye
-        setTimeout(() => {
-          if (id === speakId && !started && !done) {
+        // iOS me onend aksar nahi aata: isliye synth ki halat khud dekhte raho
+        const t0 = Date.now();
+        poll = setInterval(() => {
+          if (id !== speakId) { clearInterval(poll); return; }
+          const busy = synth.speaking || synth.pending;
+          if (busy) started = true;
+          if (started && !busy) advance();                       // bol chuka, onend nahi aaya
+          else if (!started && Date.now() - t0 > 3000) {         // bola hi nahi: skip
             try { synth.cancel(); } catch (e) {}
             advance();
           }
-        }, 2500);
+        }, 150);
       };
-      setTimeout(next, 250);   // iOS: cancel() ke turant baad speak() chup rehta hai
+      setTimeout(next, 150);   // iOS: cancel() ke turant baad speak() chup rehta hai
     }
 
     async function speakWithServerVoice(text, id) {
@@ -483,9 +508,13 @@
       isSpeaking = true;
       isProcessing = false;
       updateUI('speaking', '🔊', 'JARVIS', text);
+      if (silentAudio) { try { silentAudio.pause(); } catch (e) {} }   // iOS: TTS aur silent loop takrate the
 
-      // Safety net: agar koi callback na aaye to bhi app atke nahi
-      speakGuard = setTimeout(() => finishSpeaking(id), Math.min(Math.max(text.length * 100 + 6000, 8000), 120000));
+      // Safety net: koi callback na aaye to bhi app atke nahi (pehle 8 sec+ tha)
+      speakGuard = setTimeout(() => {
+        try { synth && synth.cancel(); } catch (e) {}
+        finishSpeaking(id);
+      }, Math.min(Math.max(text.length * 90 + 4000, 6000), 90000));
 
       if (USE_SERVER_TTS) {
         const ok = await speakWithServerVoice(text, id);

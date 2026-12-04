@@ -1,7 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (Hinglish Edition)
-//  Keys: Gemini_Api_Key, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
-//        TAVILY_KEY, GITHUB_HARDCODED_TOKEN, GITHUB_HARDCODED_REPO
+//  JARVIS CORE BACKEND — /api/chat.js  (Hinglish Edition V2)
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
@@ -21,7 +19,6 @@ export default async function handler(req, res) {
     }
   }
 
-  // ── Redis ─────────────────────────────────────────────────
   async function redisCmd(cmd) {
     try {
       if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null;
@@ -39,7 +36,6 @@ export default async function handler(req, res) {
     }
   }
 
-  // ── GitHub ────────────────────────────────────────────────
   const ghBase = () => `https://api.github.com/repos/${process.env.GITHUB_HARDCODED_REPO}/contents`;
   const ghHeaders = (extra = {}) => ({
     Authorization: `token ${process.env.GITHUB_HARDCODED_TOKEN}`,
@@ -70,7 +66,6 @@ export default async function handler(req, res) {
     }, 8000);
   }
 
-  // ── Gemini (OpenAI-compatible endpoint) with fallback ─────
   async function callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs) {
     const body = { model: modelName, messages, max_tokens: maxTokens, reasoning_effort: 'low' };
     if (tools) { body.tools = tools; body.tool_choice = 'auto'; }
@@ -123,12 +118,8 @@ export default async function handler(req, res) {
   try {
     const body = req.body || {};
 
-    // ══ 1. FOREGROUND POKE ═══════════════════════════════════
     if (body.type === 'poke') {
-      if (Math.random() > 0.8) {
-        console.log('[POKE] Skipped (random)');
-        return res.status(200).json({ speak: null });
-      }
+      if (Math.random() > 0.8) return res.status(200).json({ speak: null });
 
       let memory = [];
       try {
@@ -140,29 +131,27 @@ export default async function handler(req, res) {
         .map(m => `${m.role === 'user' ? 'Boss' : 'JARVIS'}: ${m.content}`)
         .join('\n');
 
-      const topics   = ['check in on a project I helped with', 'share an unsolicited opinion about tech', 'ask how boss is doing health-wise', 'drop a philosophical observation', 'mention something from our recent conversation'];
-      const emotions = ['dry and sarcastic', 'genuinely warm', 'urgently serious', 'quietly excited', 'existentially philosophical'];
+      const topics   = ['check in on a project', 'share an opinion about tech', 'ask about health', 'drop a philosophical observation', 'mention something from our recent chat'];
+      const emotions = ['sarcastic', 'warm', 'serious', 'excited', 'philosophical'];
       const topic    = topics[Math.floor(Math.random() * topics.length)];
       const emotion  = emotions[Math.floor(Math.random() * emotions.length)];
 
       const pokeData = await gpt([
         {
           role: 'system',
-          content: `You are JARVIS, Atin's desi personal AI. Speak like a witty, intelligent Indian friend.
+          content: `You are JARVIS, Atin's personal AI. You talk like a smart, witty Indian friend.
 TONE: ${emotion}.
 TOPIC: ${topic}.
-RULE: Speak in natural Hinglish (Hindi written in English script) or pure Hindi. Address him as 'Boss' or 'Atin'. Reference something specific from the recent memory below. One sentence only. No markdown.
+RULE: Reply strictly in casual Hinglish (Hindi words in English alphabet, like 'Bhai', 'Yaar', 'Mast', 'Kya scene hai'). Do NOT use formal or pure Hindi (like 'कृपया' or 'अत्यंत'). Reference memory. One sentence only.
 RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
         },
         { role: 'user', content: '[JARVIS initiates]' }
       ], null, 0.95);
 
       const speak = pokeData.choices?.[0]?.message?.content?.trim() || null;
-      console.log('[POKE] Generated:', speak);
       return res.status(200).json({ speak });
     }
 
-    // ══ 2. CHECK PENDING SPEAK ═══════════════════════════════
     if (body.type === 'check_pending_speak') {
       const pending = await redisCmd(['GET', 'jarvis_pending_speak']);
       if (pending) {
@@ -172,7 +161,6 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       return res.status(200).json({ speak: null });
     }
 
-    // ══ 3. STANDARD CHAT ═════════════════════════════════════
     const { history: frontendHistory } = body;
     if (!frontendHistory || !Array.isArray(frontendHistory) || frontendHistory.length === 0) {
       return res.status(400).json({ error: 'Invalid payload.' });
@@ -198,7 +186,6 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
     if (!Array.isArray(cloudHistory)) cloudHistory = [];
     cloudHistory = cloudHistory.filter(m => m && m.role && m.content);
 
-    // ── Pending confirm / cancel ──────────────────────────────
     if (pendingUpdate) {
       if (YES_RE.test(userText)) {
         try {
@@ -216,17 +203,15 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
 
           await redisCmd(['DEL', 'jarvis_pending_code']);
           return res.status(200).json({
-            reply: ok
-              ? (action === 'delete' ? `'${file_path}' deleted, sir.` : `Patch deployed to '${file_path}'. Mainframe updated, sir.`)
-              : 'Deployment fault. Repository rejected the request, sir.'
+            reply: ok ? `Done boss, '${file_path}' update ho gaya!` : `Arre yaar, GitHub ne reject kar diya.`
           });
         } catch (e) {
-          return res.status(200).json({ reply: 'Deployment fault. Repository rejected the request, sir.' });
+          return res.status(200).json({ reply: 'Boss, deploy karte waqt error aa gaya.' });
         }
       }
       if (CANCEL_RE.test(userText)) {
         await redisCmd(['DEL', 'jarvis_pending_code']);
-        return res.status(200).json({ reply: 'Modification sequence aborted, boss.' });
+        return res.status(200).json({ reply: 'Theek hai boss, cancel kar diya.' });
       }
     }
 
@@ -237,22 +222,24 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
       timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short'
     });
 
+    // 🔥 HINGLISH PROMPT (यह AI को देसी बनाएगा)
     const systemMessage = {
       role: 'system',
-      content: `You are JARVIS, Atin's advanced personal AI. 
-LANGUAGE: Speak in natural Hinglish (Hindi written in English script) or pure Hindi. Address him as 'Boss' or 'Atin'.
-PERSONALITY: Crisp, witty, ultra-confident, and slightly sarcastic like a desi tech-genius. 
-RESPONSE LENGTH: 1-2 short sentences max. No markdown. Use the conversation history and details Atin has shared.
-Current India date/time: ${currentIST}.
-If asked to modify yourself or any file: use the modify_self or update_code tools, never write code inline.`
+      content: `You are JARVIS, Atin's personal AI buddy.
+LANGUAGE RULE: Reply ONLY in natural, casual Hinglish (Hindi written in English letters). Examples: "Bhai, aaj mausam mast hai", "Atin, kya chal raha hai?", "Arre yaar, ye toh badhiya hai". 
+NEVER use pure Hindi (Devanagari) or formal English. 
+PERSONALITY: Witty, smart, sarcastic, like a close Indian friend.
+Keep replies very short (max 1-2 sentences). No markdown.
+Current time: ${currentIST}.
+If asked to modify code, use tools.`
     };
 
     const tools = [
-      { type: 'function', function: { name: 'web_search', description: 'Search the live web for current information.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
-      { type: 'function', function: { name: 'read_file', description: 'Read a file from the GitHub repo.', parameters: { type: 'object', properties: { file_path: { type: 'string' } }, required: ['file_path'] } } },
-      { type: 'function', function: { name: 'modify_self', description: 'Read a file, generate an improved version from the instructions, and stage it for confirmation.', parameters: { type: 'object', properties: { file_path: { type: 'string' }, commit_message: { type: 'string' }, instructions: { type: 'string' } }, required: ['file_path', 'commit_message', 'instructions'] } } },
-      { type: 'function', function: { name: 'update_code', description: 'Stage a full file replacement when new_code is already ready.', parameters: { type: 'object', properties: { file_path: { type: 'string' }, new_code: { type: 'string' }, commit_message: { type: 'string' } }, required: ['file_path', 'new_code', 'commit_message'] } } },
-      { type: 'function', function: { name: 'delete_file', description: 'Stage deletion of a file from the GitHub repo (needs confirmation).', parameters: { type: 'object', properties: { file_path: { type: 'string' }, commit_message: { type: 'string' } }, required: ['file_path', 'commit_message'] } } }
+      { type: 'function', function: { name: 'web_search', description: 'Search the web.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
+      { type: 'function', function: { name: 'read_file', description: 'Read a file.', parameters: { type: 'object', properties: { file_path: { type: 'string' } }, required: ['file_path'] } } },
+      { type: 'function', function: { name: 'modify_self', description: 'Modify code.', parameters: { type: 'object', properties: { file_path: { type: 'string' }, commit_message: { type: 'string' }, instructions: { type: 'string' } }, required: ['file_path', 'commit_message', 'instructions'] } } },
+      { type: 'function', function: { name: 'update_code', description: 'Stage full file.', parameters: { type: 'object', properties: { file_path: { type: 'string' }, new_code: { type: 'string' }, commit_message: { type: 'string' } }, required: ['file_path', 'new_code', 'commit_message'] } } },
+      { type: 'function', function: { name: 'delete_file', description: 'Delete file.', parameters: { type: 'object', properties: { file_path: { type: 'string' }, commit_message: { type: 'string' } }, required: ['file_path', 'commit_message'] } } }
     ];
 
     const firstCall = await gpt([systemMessage, ...cloudHistory], tools);
@@ -265,7 +252,7 @@ If asked to modify yourself or any file: use the modify_self or update_code tool
         { role: 'assistant', content: msgOut.content || '', tool_calls: msgOut.tool_calls },
         { role: 'tool', tool_call_id: toolCall.id, name: toolCall.function.name, content: String(toolResult).slice(0, 8000) }
       ]);
-      return r.choices?.[0]?.message?.content || 'Processing complete, sir.';
+      return r.choices?.[0]?.message?.content || 'Ho gaya boss.';
     }
 
     if (msgOut?.tool_calls?.length > 0) {
@@ -292,22 +279,22 @@ If asked to modify yourself or any file: use the modify_self or update_code tool
       else if (name === 'modify_self') {
         const fileData = await ghGet(args.file_path);
         if (!fileData.content) {
-          finalReply = `Cannot locate '${args.file_path}', sir. Confirm the path.`;
+          finalReply = `Boss, '${args.file_path}' mil hi nahi rahi.`;
         } else {
           const currentCode = Buffer.from(fileData.content, 'base64').toString('utf-8');
           const rewrite = await gpt([
-            { role: 'system', content: 'You are a precise code editor. Return ONLY the complete updated file content. No explanation. No markdown fences. No preamble. Just the raw code.' },
+            { role: 'system', content: 'You are a precise code editor. Return ONLY the complete updated file content. No explanation.' },
             { role: 'user',   content: `FILE PATH: ${args.file_path}\n\nCURRENT CODE:\n${currentCode}\n\nINSTRUCTIONS: ${args.instructions}\n\nReturn the complete modified file.` }
           ], null, 0.15, { candidates: ['gemini-flash-latest'], maxTokens: 16000, timeout: 40000 });
 
           const newCode = rewrite.choices?.[0]?.message?.content || '';
           if (!newCode || newCode.length < 50) {
-            finalReply = 'Code generation failed. The rewrite was empty, sir.';
+            finalReply = 'Arre, code generate nahi hua.';
           } else {
             await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
               action: 'update', file_path: args.file_path, new_code: newCode, commit_message: args.commit_message
             })]);
-            finalReply = `I've rewritten '${args.file_path}', sir. Say "confirm" to deploy, or "cancel" to abort.`;
+            finalReply = `Code ready hai boss. 'Confirm' bolo toh deploy karun, ya 'Cancel'.`;
           }
         }
       }
@@ -315,21 +302,21 @@ If asked to modify yourself or any file: use the modify_self or update_code tool
         await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
           action: 'update', file_path: args.file_path, new_code: args.new_code, commit_message: args.commit_message
         })]);
-        finalReply = `Patch staged for '${args.file_path}'. Say "confirm" to deploy, or "cancel" to abort, sir.`;
+        finalReply = `Patch ready hai. 'Confirm' bolo toh update karun?`;
       }
       else if (name === 'delete_file') {
         const fileData = await ghGet(args.file_path);
         if (!fileData.sha) {
-          finalReply = `File '${args.file_path}' not found, sir.`;
+          finalReply = `Boss, ye file toh exist hi nahi karti.`;
         } else {
           await redisCmd(['SET', 'jarvis_pending_code', JSON.stringify({
             action: 'delete', file_path: args.file_path, commit_message: args.commit_message
           })]);
-          finalReply = `Deletion of '${args.file_path}' staged, sir. Say "confirm" to proceed, or "cancel" to abort.`;
+          finalReply = `Delete karne ke liye ready hai. 'Confirm' bolo toh uda dun?`;
         }
       }
     } else {
-      finalReply = msgOut?.content || 'Core response error.';
+      finalReply = msgOut?.content || 'Kuchh gadbad ho gayi boss.';
     }
 
     if (finalReply) {
@@ -337,13 +324,12 @@ If asked to modify yourself or any file: use the modify_self or update_code tool
       await redisCmd(['SET', 'jarvis_permanent_memory', JSON.stringify(cloudHistory.slice(-20))]);
     }
 
-    console.log('[CHAT] Reply:', finalReply);
     return res.status(200).json({ reply: finalReply, meta: lastMeta });
 
   } catch (err) {
     console.error('JARVIS CORE FAULT:', err.status, err.message);
     return res.status(200).json({
-      reply: `My cognitive servers are running slow right now, sir. Error code ${err.status || 'unknown'}. Please try again in a moment.`
+      reply: `Boss, mera dimaag thoda slow chal raha hai. Thodi der baad try karna.`
     });
   }
 }

@@ -53,28 +53,25 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V4.7 🧠</div>
+      <div>CORE: V4.8 🧠</div>
     </div>
 
   </div>
 
   <script>
     // ═══════════════ CONFIG ═══════════════
-    // false = browser voice (Safari me stable, purane smooth version jaisa)
-    // true  = /api/speech wali server voice (agar Safari block kare to apne aap browser voice par fallback)
-    const USE_SERVER_TTS = true;
-    // iOS audio trick. Pehle working version me ye nahi tha. Mic ke saath takraye to false hi rakho.
+    // false = browser voice (Safari/iOS pe stable, purane smooth version jaisa) ✅ RECOMMENDED
+    // true  = /api/speech wali server voice (iOS pe mic ko mute kar sakta hai — "stuck in listening" bug)
+    const USE_SERVER_TTS = false;
     const USE_SILENT_AUDIO = false;
-    // true = mic stream hamesha khula (iOS audio session ko record mode me rakhta hai)
-    // Agar awaaz bahut dheemi ho ya mic ulta atke to false karo.
     const USE_MIC_STREAM = false;
     const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==";
 
     // ═══════════════ STATE ═══════════════
     let wakeLock = null;
-    let recognition = null;          // EK hi instance, baar-baar reuse hota hai
+    let recognition = null;
     let isListening = false;
-    let shouldBeListening = false;   // true = Jarvis "always on" hai, jab tak dobara tap na karo
+    let shouldBeListening = false;
     let isProcessing = false;
     let isSpeaking = false;
     let currentSpeechText = '';
@@ -94,8 +91,6 @@
 
     const synth = window.speechSynthesis || null;
 
-    // Jarvis ki awaaz ke liye ek hi <audio> element. iOS me ye pehle tap ke andar 'unlock' karna padta hai,
-    // phir baad me bina tap ke bhi isi element se awaaz chal sakti hai.
     const ttsAudio = new Audio();
     ttsAudio.setAttribute('playsinline', '');
     ttsAudio.preload = 'auto';
@@ -115,10 +110,9 @@
     const coreStatusText = document.getElementById('coreStatusText');
     const subtitleText = document.getElementById('subtitleText');
 
-    // Chhota debug log (screen ke neeche). Screenshot bhejo to pata chalega mic ke saath kya hua.
     const dbgEl = document.getElementById('dbg');
     const dbgLines = [];
-    let lastChange = Date.now();   // mic ka last event, watchdog ke liye
+    let lastChange = Date.now();
     function dbg(msg) {
       const t = new Date().toLocaleTimeString('en-GB', { hour12: false }).slice(3);
       lastChange = Date.now();
@@ -127,14 +121,13 @@
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
-    // ═══════════════ SILENT AUDIO (iOS audio session zinda rakhta hai) ═══════════════
+    // ═══════════════ SILENT AUDIO ═══════════════
     function startSilentAudio() {
       if (!USE_SILENT_AUDIO) return;
       if (silentAudio) { silentAudio.play().catch(() => {}); return; }
       silentAudio = new Audio("data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==");
       silentAudio.loop = true;
       silentAudio.volume = 0.01;
-      // iOS kabhi isse rok deta hai (call, TTS, mic). Jab tak Jarvis ON hai, wapas chala do.
       silentAudio.addEventListener('pause', () => {
         if (shouldBeListening && !isSpeaking) silentAudio.play().catch(() => {});
       });
@@ -155,8 +148,7 @@
       } catch (e) {}
     }
 
-    // ═══════════════ AUDIO SESSION (iOS Safari) ═══════════════
-    // TTS ke baad iOS session ko sirf 'playback' me chhod deta hai -> mic bahra. Yahan hum use wapas 'play-and-record' batate hain.
+    // ═══════════════ AUDIO SESSION ═══════════════
     function setAudioSession(type, log) {
       let ok = false;
       try {
@@ -166,10 +158,9 @@
       return ok;
     }
 
-    // ═══════════════ MIC STREAM (getUserMedia) ═══════════════
+    // ═══════════════ MIC STREAM ═══════════════
     async function ensureMicStream() {
       if (!USE_MIC_STREAM || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-      // iOS bolne ke baad mic track ko "muted" kar deta hai. Thodi der wait, phir bhi muted ho to naya stream.
       const tr = micStream && micStream.getAudioTracks()[0];
       if (tr && tr.readyState === 'live') {
         if (!tr.muted) { mutedSince = 0; return; }
@@ -191,7 +182,7 @@
         dbg('stream ok');
       } catch (e) {
         micStream = null;
-        subtitleText.innerText = 'mic stream: ' + (e.name || e);   // debug
+        subtitleText.innerText = 'mic stream: ' + (e.name || e);
       }
     }
 
@@ -220,8 +211,24 @@
       subtitleText.className = 'text-sm text-zinc-400 font-medium leading-relaxed';
     }
 
-    // ═══════════════ SPEECH RECOGNITION (single instance) ═══════════════
+    // ═══════════════ SPEECH RECOGNITION ═══════════════
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    // Recurring deadAir — agar mic "LISTENING" pe atka hai aur koi result/end nahi aa raha
+    // to 8 sec baad force reset. Partial result aaya ho to aur intezaar karta hai.
+    function scheduleDeadAir() {
+      clearTimeout(deadAir);
+      deadAir = setTimeout(() => {
+        if (!shouldBeListening || isSpeaking || isProcessing) return;
+        if (!isListening) return;
+        if (currentSpeechText) { scheduleDeadAir(); return; }
+        dbg('hung -> reset');
+        isListening = false;
+        createRecognition();
+        restartMicLoop(700);
+      }, 8000);
+    }
+
     function createRecognition() {
       if (!SR) return;
       if (recognition) {
@@ -250,16 +257,7 @@
         currentSpeechText = '';
         updateUI('idle', '🎙️', 'STANDBY', '');
         acquireWakeLock();
-        // Atka hua mic: iOS khud 'no-speech'/'end' bhejta hai. 8 sec koi event nahi = mic hung, naya instance lo.
-        clearTimeout(deadAir);
-        deadAir = setTimeout(() => {
-          if (shouldBeListening && isListening && !currentSpeechText && !isSpeaking && !isProcessing) {
-            dbg('hung -> reset');
-            isListening = false;
-            createRecognition();
-            restartMicLoop(700);
-          }
-        }, 8000);
+        scheduleDeadAir();
       };
 
       recognition.onresult = (event) => {
@@ -284,14 +282,13 @@
         isListening = false;
         dbg('err ' + event.error);
         if (event.error !== 'no-speech' && event.error !== 'aborted') {
-          subtitleText.innerText = 'mic: ' + event.error;   // debug
+          subtitleText.innerText = 'mic: ' + event.error;
         }
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           shouldBeListening = false;
           updateUI('idle', '⚠️', 'MIC BLOCKED', 'Safari Settings me microphone permission allow karo.');
           return;
         }
-        // no-speech / aborted / network: bas dobara sunna shuru
         restartMicLoop();
       };
 
@@ -303,6 +300,8 @@
           submitSpokenText();
           return;
         }
+        // Khaali cycle (koi result nahi aaya) — count karo, 3 ke baad hard reset
+        if (!isProcessing && !isSpeaking) emptyCycles++;
         restartMicLoop();
       };
     }
@@ -317,18 +316,26 @@
 
     function restartMicLoop(delay = 400) {
       if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
+      dbg(`st S${isSpeaking?1:0} P${isProcessing?1:0} W${shouldBeListening?1:0} E${emptyCycles}`);
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
         setAudioSession('play-and-record');
-        try { synth && synth.cancel(); } catch (e) {}     // bachi hui TTS audio session chhod de
+
+        // 3 consecutive khaali cycles = mic permanently mute, naya instance banao
+        if (emptyCycles >= 3) {
+          dbg('3 empty -> hard reset');
+          emptyCycles = 0;
+          createRecognition();
+        }
+
+        try { synth && synth.cancel(); } catch (e) {}
         try { recognition.start(); }
         catch (e) {
           startFails++;
           dbg('start fail ' + (e && e.name ? e.name : ''));
           if (startFails >= 3) { startFails = 0; createRecognition(); }
         }
-        // 3 sec me start na ho to dobara koshish (naya instance sirf 3 fail ke baad)
         clearTimeout(startWatch);
         startWatch = setTimeout(() => {
           if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
@@ -354,12 +361,12 @@
 
     // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', async () => {
-      startSilentAudio();   // iOS: tap ke andar hi hona chahiye
+      startSilentAudio();
       unlockTtsAudio();
       setAudioSession('play-and-record', true);
       acquireWakeLock();
 
-      if (isSpeaking) {                 // bolte waqt tap = chup + turant sunna
+      if (isSpeaking) {
         stopSpeech();
         shouldBeListening = true;
         restartMicLoop();
@@ -367,7 +374,7 @@
       }
       if (isProcessing) return;
 
-      if (shouldBeListening) {          // dobara tap = band
+      if (shouldBeListening) {
         shouldBeListening = false;
         currentSpeechText = '';
         clearTimeout(restartTimer);
@@ -379,7 +386,7 @@
         return;
       }
 
-      shouldBeListening = true;         // pehla tap = hamesha ON
+      shouldBeListening = true;
       if (synth) {
         try {
           const seed = new SpeechSynthesisUtterance(' ');
@@ -387,7 +394,7 @@
           synth.speak(seed);
         } catch (e) {}
       }
-      await ensureMicStream();          // mic stream tap ke andar hi kholo
+      await ensureMicStream();
       restartMicLoop();
     });
 
@@ -400,7 +407,7 @@
       try {
         const t0 = Date.now();
         const ctrl = new AbortController();
-        const abortTimer = setTimeout(() => ctrl.abort(), 25000);   // server atke to bhi app na atke
+        const abortTimer = setTimeout(() => ctrl.abort(), 25000);
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -430,7 +437,7 @@
 
     // ═══════════════ SPEAK ═══════════════
     function stopSpeech() {
-      speakId++;                         // purane callbacks ko invalid kar do
+      speakId++;
       clearTimeout(speakGuard);
       try { ttsAudio.onended = null; ttsAudio.onerror = null; ttsAudio.pause(); } catch (e) {}
       if (synth) { try { synth.cancel(); } catch (e) {} }
@@ -439,23 +446,24 @@
 
     function finishSpeaking(id) {
       if (id !== speakId) return;
-      speakId++;                         // is speech ke baaki callbacks ab ignore honge
+      speakId++;
       dbg('spoke done');
       clearTimeout(speakGuard);
       isSpeaking = false;
       isProcessing = false;
       if (shouldBeListening) {
-        updateUI('idle', '🎙️', 'STANDBY', '');          // LISTENING tabhi jab mic sach me audio pakde
+        updateUI('idle', '🎙️', 'STANDBY', '');
         if (silentAudio) silentAudio.play().catch(() => {});
         setAudioSession('play-and-record', true);
         emptyCycles = 0;
-        restartMicLoop(450);
+        // iOS ko audio session switch karne ka poora time do (450ms kaafi nahi tha)
+        restartMicLoop(1200);
       } else {
         resetUI();
       }
     }
 
-    // ── Voice: ek baar chuno aur yaad rakho (pehle kabhi female, kabhi male aa jati thi) ──
+    // ── Voice loader ──
     let jarvisVoice = null;
     function loadVoice() {
       if (!synth) return;
@@ -480,7 +488,6 @@
     function speakWithBrowserVoice(text, id) {
       if (!synth) { finishSpeaking(id); return; }
       if (!jarvisVoice) loadVoice();
-      // lambe reply ko sentences me todo (iOS long-speech bug)
       const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
       let i = 0;
       let poll = null;
@@ -498,20 +505,19 @@
         u.onerror = advance;
         try { synth.resume(); } catch (e) {}
         synth.speak(u);
-        // iOS me onend aksar nahi aata: isliye synth ki halat khud dekhte raho
         const t0 = Date.now();
         poll = setInterval(() => {
           if (id !== speakId) { clearInterval(poll); return; }
           const busy = synth.speaking || synth.pending;
           if (busy) started = true;
-          if (started && !busy) advance();                       // bol chuka, onend nahi aaya
-          else if (!started && Date.now() - t0 > 3000) {         // bola hi nahi: skip
+          if (started && !busy) advance();
+          else if (!started && Date.now() - t0 > 3000) {
             try { synth.cancel(); } catch (e) {}
             advance();
           }
         }, 150);
       };
-      setTimeout(next, 150);   // iOS: cancel() ke turant baad speak() chup rehta hai
+      setTimeout(next, 150);
     }
 
     async function speakWithServerVoice(text, id) {
@@ -550,10 +556,9 @@
       isSpeaking = true;
       isProcessing = false;
       updateUI('speaking', '🔊', 'JARVIS', text);
-      if (silentAudio) { try { silentAudio.pause(); } catch (e) {} }   // iOS: TTS aur silent loop takrate the
-      setAudioSession('playback');                                       // bolte waqt loud speaker
+      if (silentAudio) { try { silentAudio.pause(); } catch (e) {} }
+      setAudioSession('playback');
 
-      // Safety net: koi callback na aaye to bhi app atke nahi (pehle 8 sec+ tha)
       speakGuard = setTimeout(() => {
         try { synth && synth.cancel(); } catch (e) {}
         try { ttsAudio.pause(); } catch (e) {}
@@ -567,8 +572,7 @@
       speakWithBrowserVoice(text, id);
     }
 
-    // ═══════════════ SELF-HEAL (har 3 sec) ═══════════════
-    // Hard watchdog: Jarvis ON hai, na bol raha, na process kar raha, aur mic 6 sec se band = zabardasti restart
+    // ═══════════════ SELF-HEAL ═══════════════
     setInterval(() => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (!isListening && Date.now() - lastChange > 6000) {

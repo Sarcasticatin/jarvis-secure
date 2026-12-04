@@ -53,13 +53,12 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V5.9 🧠</div>
+      <div>CORE: V6.0 🧠</div>
     </div>
 
   </div>
 
   <script>
-    // 🔥 PREMIUM VOICE (Edge TTS) ON KAR DIYA HAI
     const USE_SERVER_TTS = true; 
     
     let wakeLock = null;
@@ -469,26 +468,30 @@
     // ── Web Audio API Server Voice Player (Edge TTS) ──
     async function speakWithServerVoice(text, id) {
       try {
-        dbg('fetching voice...');
+        dbg('TTS fetch...'); 
         const t0 = Date.now();
         
-        // 🔥 Yahan /api/chat par type: 'tts' bheja gaya hai
-        const res = await fetch('/api/chat', {
+        // Cache buster taaki purana response na aaye
+        const res = await fetch('/api/chat?t=' + Date.now(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ type: 'tts', text: text })
         });
         
-        if (!res.ok) { dbg('tts ' + res.status + ' -> fallback'); return false; }
+        if (!res.ok) { 
+          dbg('TTS fail: ' + res.status); 
+          return false; 
+        }
         if (id !== speakId) return true;
         
         const arrayBuffer = await res.arrayBuffer();
-        dbg('tts ' + (Date.now() - t0) + 'ms');
+        dbg('TTS recv ' + (Date.now() - t0) + 'ms');
 
         if (!audioCtx) initAudioContext();
         if (audioCtx.state === 'suspended') await audioCtx.resume();
 
         const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        dbg('Playing Prabhat'); // Confirm karta hai ki nayi voice chal rahi hai
         
         const source = audioCtx.createBufferSource();
         source.buffer = audioBuffer;
@@ -503,12 +506,12 @@
         source.start(0);
         return true;
       } catch (e) {
-        dbg('tts fail -> browser voice');
+        dbg('TTS err -> fallback');
         return false;
       }
     }
 
-    // ── Fallback Browser Voice (Agar server fail ho jaye) ──
+    // ── Fallback Browser Voice ──
     let inVoice = null;
     function loadVoice() {
       if (!synth) return;
@@ -525,6 +528,8 @@
     function speakWithBrowserVoice(text, id) {
       if (!synth) { finishSpeaking(id); return; }
       if (!inVoice) loadVoice();
+      
+      dbg('Using Browser Voice'); 
       
       const u = new SpeechSynthesisUtterance(text);
       if (inVoice) { u.voice = inVoice; u.lang = 'en-IN'; } else { u.lang = 'en-IN'; }

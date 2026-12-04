@@ -53,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V5.6 🧠</div>
+      <div>CORE: V5.7 🧠</div>
     </div>
 
   </div>
@@ -191,7 +191,7 @@
       
       recognition.continuous = false;
       recognition.interimResults = true;
-      recognition.lang = 'en-IN'; // Hinglish aur Indian English ke liye behtar
+      recognition.lang = 'en-IN'; 
 
       recognition.onstart = () => {
         clearTimeout(startWatch);
@@ -358,7 +358,7 @@
     });
 
     async function processCommand(text) {
-      updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
+      updateUI('thinking', '⚡', 'THINKING', 'Processing...');
       conversationHistory.push({ role: 'user', content: text });
       if (conversationHistory.length > 20) conversationHistory.shift();
 
@@ -390,7 +390,7 @@
       } catch (err) {
         isProcessing = false;
         processingStartTime = 0;
-        updateUI('idle', '⚠️', 'ERROR', 'Telemetry stream lost.');
+        updateUI('idle', '⚠️', 'ERROR', 'Network issue.');
         setTimeout(restartMicLoop, 2000);
       }
     }
@@ -459,8 +459,7 @@
       attempt();
     }
 
-    // ── Smart Voice Loader (Hindi + Hinglish) ──
-    let hiVoice = null;
+    // ── Smart Voice Loader (Focusing on Natural Indian English) ──
     let inVoice = null;
     
     function loadVoice() {
@@ -468,12 +467,12 @@
       const voices = synth.getVoices();
       if (!voices.length) return;
       
-      hiVoice = voices.find(v => v.lang.includes('hi-IN') || v.lang.includes('hi_IN'));
+      // Rishi (en-IN) sabse natural lagta hai Hinglish ke liye
       inVoice = voices.find(v => v.lang.includes('en-IN') || v.lang.includes('en_IN')) || 
                 voices.find(v => v.name.includes('Rishi')) ||
                 voices.find(v => v.name.includes('Daniel'));
       
-      dbg(`V: ${hiVoice ? hiVoice.name.split(' ')[0] : 'NA'} / ${inVoice ? inVoice.name.split(' ')[0] : 'NA'}`);
+      dbg(`Voice: ${inVoice ? inVoice.name : 'Default'}`);
     }
     
     if (synth) {
@@ -483,7 +482,7 @@
 
     function speakWithBrowserVoice(text, id) {
       if (!synth) { finishSpeaking(id); return; }
-      if (!hiVoice || !inVoice) loadVoice();
+      if (!inVoice) loadVoice();
       
       const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
       let i = 0;
@@ -499,23 +498,18 @@
         const currentText = chunks[i++];
         const u = new SpeechSynthesisUtterance(currentText);
         
-        // 🧠 SMART DETECTOR: Agar text me Hindi (Devanagari) hai to Hindi voice, warna Hinglish voice
-        const isHindi = /[\u0900-\u097F]/.test(currentText);
-        
-        if (isHindi && hiVoice) {
-          u.voice = hiVoice;
-          u.lang = 'hi-IN';
-        } else if (inVoice) {
+        // हम हमेशा Indian English (Rishi) वॉइस यूज़ करेंगे क्योंकि यह Hinglish के लिए परफेक्ट है
+        if (inVoice) {
           u.voice = inVoice;
           u.lang = 'en-IN';
         } else {
-          u.lang = isHindi ? 'hi-IN' : 'en-IN';
+          u.lang = 'en-IN';
         }
 
-        // Natural Indian flow ke liye speed aur pitch
+        // 🎵 Natural flow settings (रोबोटिक नहीं लगेगा)
         u.volume = 1.0; 
-        u.rate = 0.95; // Thoda slow aur samajhne layak
-        u.pitch = 1.0;
+        u.rate = 1.05; // थोड़ा तेज़ (1.0 से 1.05 कर दिया)
+        u.pitch = 1.1; // थोड़ा पिच बढ़ाया ताकि आवाज़ जान आए
         
         let started = false, done = false;
         const advance = () => {
@@ -571,7 +565,6 @@
       speakWithBrowserVoice(text, id);
     }
 
-    // ═══════════════ WATCHDOG 1: Normal mic health ═══════════════
     setInterval(() => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (!isListening && Date.now() - lastChange > 6000) {
@@ -581,7 +574,6 @@
       }
     }, 2000);
 
-    // ═══════════════ WATCHDOG 2: STUCK STATE RECOVERY ═══════════════
     setInterval(() => {
       if (!shouldBeListening) return;
       const now = Date.now();
@@ -615,7 +607,6 @@
       }
     }, 5000);
 
-    // ═══════════════ POKE LOGIC (Recursive Timeout for iOS Bluetooth Fix) ═══════════════
     let lastPokeTime = Date.now();
     
     async function pokeCheck() {

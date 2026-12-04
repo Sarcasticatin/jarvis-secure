@@ -53,17 +53,15 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V5.2 🧠</div>
+      <div>CORE: V5.3 🧠</div>
     </div>
 
   </div>
 
   <script>
-    // ═══════════════ CONFIG ═══════════════
-    const USE_SERVER_TTS = false; // false = browser voice (iOS Safari ke liye sabse stable)
+    const USE_SERVER_TTS = false; 
     const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==";
 
-    // ═══════════════ STATE ═══════════════
     let wakeLock = null;
     let recognition = null;
     let isListening = false;
@@ -81,8 +79,6 @@
     let speakId = 0;
     let conversationHistory = [];
     let retryTimers = [];
-
-    // AudioContext (iOS Audio Session ko jinda rakhne ke liye)
     let audioCtx = null;
 
     const synth = window.speechSynthesis || null;
@@ -91,10 +87,10 @@
     const coreIcon = document.getElementById('coreIcon');
     const coreStatusText = document.getElementById('coreStatusText');
     const subtitleText = document.getElementById('subtitleText');
-
     const dbgEl = document.getElementById('dbg');
     const dbgLines = [];
     let lastChange = Date.now();
+
     function dbg(msg) {
       const t = new Date().toLocaleTimeString('en-GB', { hour12: false }).slice(3);
       lastChange = Date.now();
@@ -103,14 +99,12 @@
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
-    // ═══════════════ AUDIO CONTEXT (iOS Trick) ═══════════════
     function initAudioContext() {
       if (!audioCtx) {
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) {
             audioCtx = new AC();
-            // Silent oscillator chalayenge taaki session kabhi sleep na ho
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
             gain.gain.value = 0;
@@ -121,9 +115,7 @@
           }
         } catch (e) { dbg('AudioCtx fail'); }
       }
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(()=>{});
-      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
     }
 
     async function acquireWakeLock() {
@@ -139,7 +131,6 @@
       } catch (e) {}
     }
 
-    // ═══════════════ UI ═══════════════
     function updateUI(statusClass, icon, statusText, subtitle) {
       coreButton.className = `arc-reactor cursor-pointer w-64 h-64 rounded-full flex items-center justify-center border status-${statusClass}`;
       coreIcon.innerText = icon;
@@ -158,7 +149,6 @@
       subtitleText.className = 'text-sm text-zinc-400 font-medium leading-relaxed';
     }
 
-    // ═══════════════ SPEECH RECOGNITION ═══════════════
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     function scheduleDeadAir() {
@@ -187,7 +177,9 @@
       
       recognition.onaudiostart  = () => { updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...'); };
       recognition.onsoundstart  = () => dbg('sound');
-      recognition.onspeechstart = () => dbg('speech');
+      recognition.onspeechstart = () => {
+          updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+      };
       
       recognition.continuous = false;
       recognition.interimResults = true;
@@ -257,16 +249,12 @@
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
-    // ═══════════════ MAIN FIX: Prime Mic ═══════════════
-    // Yeh function iOS ko majboor karta hai ki woh mic ko wapas chalu kare.
-    // Bina iske, TTS ke baad mic "zombie" state me chala jata hai.
     async function primeMic() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
       try {
         dbg('Priming mic');
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach(track => track.stop());
-        // 100ms ka buffer do taaki iOS audio route switch kar sake
         await new Promise(r => setTimeout(r, 100));
       } catch (e) {
         dbg('Prime fail');
@@ -288,7 +276,7 @@
           createRecognition();
         }
 
-        await primeMic(); // <--- YAHAN MIC PRIME HO RAHA HAI
+        await primeMic(); 
 
         try { synth && synth.cancel(); } catch (e) {}
         try { recognition.start(); }
@@ -321,7 +309,6 @@
       processCommand(text);
     }
 
-    // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', async () => {
       initAudioContext();
       acquireWakeLock();
@@ -357,7 +344,6 @@
       restartMicLoop();
     });
 
-    // ═══════════════ BACKEND ═══════════════
     async function processCommand(text) {
       updateUI('thinking', '⚡', 'THINKING', 'Processing telemetry...');
       conversationHistory.push({ role: 'user', content: text });
@@ -394,7 +380,6 @@
       }
     }
 
-    // ═══════════════ SPEAK ═══════════════
     function stopSpeech() {
       speakId++;
       clearTimeout(speakGuard);
@@ -415,12 +400,12 @@
         if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
         emptyCycles = 0;
         
-        // 1.5 second wait, phir aggressive retry shuru karo
+        // SPEED FIX: 1500ms se kam karke 500ms kar diya taaki jaldi Listening me aaye
         setTimeout(() => {
             if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
                 scheduleEscalatingRetry();
             }
-        }, 1500);
+        }, 500);
       } else {
         resetUI();
       }
@@ -429,26 +414,26 @@
     function scheduleEscalatingRetry() {
       retryTimers.forEach(t => clearTimeout(t));
       retryTimers = [];
-      const delays = [500, 1200, 2500];
+      // SPEED FIX: Pehla retry turant (0ms) hoga, phir 1000ms, phir 2000ms
+      const delays = [0, 1000, 2000];
       let idx = 0;
       
       const attempt = () => {
         if (!shouldBeListening) return;
-        if (isListening || isSpeaking || isProcessing) return; // रिकवर हो गया
+        if (isListening || isSpeaking || isProcessing) return; 
         
         if (idx >= delays.length) {
           dbg('retry exhausted');
           return;
         }
         const d = delays[idx++];
-        dbg(`retry in ${d}ms`);
+        if (d > 0) dbg(`retry in ${d}ms`);
         
         const t = setTimeout(async () => {
           if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
           try { recognition && recognition.abort(); } catch (e) {}
           isListening = false;
           
-          // HAR RETRY PAR MIC PRIME KARENGE
           await primeMic(); 
           restartMicLoop(0);
           attempt(); 
@@ -458,7 +443,6 @@
       attempt();
     }
 
-    // ── Voice loader ──
     let jarvisVoice = null;
     function loadVoice() {
       if (!synth) return;
@@ -551,7 +535,6 @@
       speakWithBrowserVoice(text, id);
     }
 
-    // ═══════════════ WATCHDOG ═══════════════
     setInterval(() => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (!isListening && Date.now() - lastChange > 6000) {
@@ -560,6 +543,27 @@
         restartMicLoop(0);
       }
     }, 2000);
+
+    // POKE LOGIC (Har 3 minute me check karega - testing ke liye)
+    setInterval(async () => {
+      if (!shouldBeListening || isSpeaking || isProcessing) return;
+      if (document.visibilityState !== 'visible') return;
+      if (currentSpeechText.length > 0) return;
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'poke', history: conversationHistory })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.speak && data.speak.trim()) {
+          conversationHistory.push({ role: 'assistant', content: data.speak });
+          if (conversationHistory.length > 20) conversationHistory.shift();
+          speak(data.speak);
+        }
+      } catch (e) {}
+    }, 180000); // 15 min se badalkar 3 min kar diya testing ke liye
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;

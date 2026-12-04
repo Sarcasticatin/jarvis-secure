@@ -53,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V5.5 🧠</div>
+      <div>CORE: V5.6 🧠</div>
     </div>
 
   </div>
@@ -181,17 +181,17 @@
       
       recognition.onaudiostart  = () => {
         lastMicActivityTime = Date.now();
-        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+        updateUI('listening', '🔴', 'LISTENING', 'Listening, boss...');
       };
       recognition.onsoundstart  = () => { lastMicActivityTime = Date.now(); dbg('sound'); };
       recognition.onspeechstart = () => {
           lastMicActivityTime = Date.now();
-          updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+          updateUI('listening', '🔴', 'LISTENING', 'Listening, boss...');
       };
       
       recognition.continuous = false;
       recognition.interimResults = true;
-      recognition.lang = 'en-IN';
+      recognition.lang = 'en-IN'; // Hinglish aur Indian English ke liye behtar
 
       recognition.onstart = () => {
         clearTimeout(startWatch);
@@ -218,7 +218,7 @@
           clearTimeout(deadAir);
           dbg('result');
           emptyCycles = 0;
-          subtitleText.innerText = `Hearing: "${currentSpeechText}"`;
+          subtitleText.innerText = `You: "${currentSpeechText}"`;
           clearTimeout(silenceTimer);
           silenceTimer = setTimeout(submitSpokenText, final ? 500 : 1300);
         }
@@ -459,22 +459,23 @@
       attempt();
     }
 
-    let jarvisVoice = null;
+    // ── Smart Voice Loader (Hindi + Hinglish) ──
+    let hiVoice = null;
+    let inVoice = null;
+    
     function loadVoice() {
       if (!synth) return;
       const voices = synth.getVoices();
       if (!voices.length) return;
-      const males = ['Daniel', 'Arthur', 'Oliver', 'Gordon', 'Rishi', 'Aaron', 'Fred', 'Alex'];
-      let v = null;
-      for (const n of males) {
-        v = voices.find(x => x.lang.startsWith('en') && x.name.includes(n));
-        if (v) break;
-      }
-      v = v || voices.find(x => x.lang.replace('_', '-').startsWith('en-GB')) || null;
-      const changed = (v ? v.name : '') !== (jarvisVoice ? jarvisVoice.name : '');
-      jarvisVoice = v;
-      if (changed) dbg('voice: ' + (v ? v.name : 'default'));
+      
+      hiVoice = voices.find(v => v.lang.includes('hi-IN') || v.lang.includes('hi_IN'));
+      inVoice = voices.find(v => v.lang.includes('en-IN') || v.lang.includes('en_IN')) || 
+                voices.find(v => v.name.includes('Rishi')) ||
+                voices.find(v => v.name.includes('Daniel'));
+      
+      dbg(`V: ${hiVoice ? hiVoice.name.split(' ')[0] : 'NA'} / ${inVoice ? inVoice.name.split(' ')[0] : 'NA'}`);
     }
+    
     if (synth) {
       loadVoice();
       if (synth.addEventListener) synth.addEventListener('voiceschanged', loadVoice);
@@ -482,7 +483,7 @@
 
     function speakWithBrowserVoice(text, id) {
       if (!synth) { finishSpeaking(id); return; }
-      if (!jarvisVoice) loadVoice();
+      if (!hiVoice || !inVoice) loadVoice();
       
       const chunks = (text.match(/[^.!?]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
       let i = 0;
@@ -495,9 +496,26 @@
         if (id !== speakId) return;
         if (i >= chunks.length) { finishSpeaking(id); return; }
         
-        const u = new SpeechSynthesisUtterance(chunks[i++]);
-        if (jarvisVoice) { u.voice = jarvisVoice; u.lang = jarvisVoice.lang; } else { u.lang = 'en-GB'; }
-        u.volume = 1.0; u.rate = 1.0; u.pitch = 0.92;
+        const currentText = chunks[i++];
+        const u = new SpeechSynthesisUtterance(currentText);
+        
+        // 🧠 SMART DETECTOR: Agar text me Hindi (Devanagari) hai to Hindi voice, warna Hinglish voice
+        const isHindi = /[\u0900-\u097F]/.test(currentText);
+        
+        if (isHindi && hiVoice) {
+          u.voice = hiVoice;
+          u.lang = 'hi-IN';
+        } else if (inVoice) {
+          u.voice = inVoice;
+          u.lang = 'en-IN';
+        } else {
+          u.lang = isHindi ? 'hi-IN' : 'en-IN';
+        }
+
+        // Natural Indian flow ke liye speed aur pitch
+        u.volume = 1.0; 
+        u.rate = 0.95; // Thoda slow aur samajhne layak
+        u.pitch = 1.0;
         
         let started = false, done = false;
         const advance = () => {
@@ -602,7 +620,6 @@
     
     async function pokeCheck() {
       const now = Date.now();
-      // Agar timer freeze ho gaya tha, toh drift check karo
       if (now - lastPokeTime < 100000) {
         setTimeout(pokeCheck, 120000 - (now - lastPokeTime));
         return;
@@ -617,7 +634,6 @@
 
       dbg('poke tick');
       
-      // Bluetooth route switch ke karan AudioContext suspend ho sakta hai
       if (audioCtx && audioCtx.state === 'suspended') {
         audioCtx.resume().catch(()=>{});
       }
@@ -641,11 +657,9 @@
         dbg('poke err');
       }
       
-      // Agla poke schedule karo
       setTimeout(pokeCheck, 120000);
     }
     
-    // Start the poke loop
     setTimeout(pokeCheck, 120000);
 
     document.addEventListener('visibilitychange', () => {

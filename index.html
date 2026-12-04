@@ -48,12 +48,12 @@
       <p id="subtitleText" class="text-sm text-zinc-400 font-medium leading-relaxed">SYSTEM STANDBY</p>
     </div>
 
-    <pre id="dbg" class="w-full text-left text-[8px] leading-tight text-zinc-600 max-h-16 overflow-hidden px-2"></pre>
+    <pre id="dbg" class="w-full text-left text-[8px] leading-tight text-zinc-600 max-h-20 overflow-hidden px-2"></pre>
 
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V4.4 🧠</div>
+      <div>CORE: V4.5 🧠</div>
     </div>
 
   </div>
@@ -64,7 +64,7 @@
     // true  = /api/speech wali server voice (agar Safari block kare to apne aap browser voice par fallback)
     const USE_SERVER_TTS = false;
     // iOS audio trick. Pehle working version me ye nahi tha. Mic ke saath takraye to false hi rakho.
-    const USE_SILENT_AUDIO = true;
+    const USE_SILENT_AUDIO = false;
     // true = mic stream hamesha khula (iOS audio session ko record mode me rakhta hai)
     // Agar awaaz bahut dheemi ho ya mic ulta atke to false karo.
     const USE_MIC_STREAM = false;
@@ -84,6 +84,7 @@
     let micStream = null;
     let mutedSince = 0;
     let emptyCycles = 0;
+    let startFails = 0;
     let speakGuard = null;
     let speakId = 0;
     let currentAudio = null;
@@ -105,7 +106,7 @@
       const t = new Date().toLocaleTimeString('en-GB', { hour12: false }).slice(3);
       lastChange = Date.now();
       dbgLines.push(t + ' ' + msg);
-      if (dbgLines.length > 6) dbgLines.shift();
+      if (dbgLines.length > 8) dbgLines.shift();
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
@@ -203,7 +204,11 @@
       }
       recognition = new SR();
       dbg('new rec');
-      recognition.onaudiostart  = () => dbg('audio on');
+      recognition.onaudiostart  = () => {
+        dbg('audio on');
+        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+      };
+      recognition.onsoundstart  = () => dbg('sound');
       recognition.onspeechstart = () => dbg('speech');
       recognition.continuous = false;
       recognition.interimResults = true;
@@ -212,19 +217,21 @@
       recognition.onstart = () => {
         clearTimeout(startWatch);
         dbg('start');
+        startFails = 0;
         isListening = true;
         currentSpeechText = '';
-        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+        updateUI('idle', '🎙️', 'STANDBY', '');
         acquireWakeLock();
-        // Dead-air guard: 7 sec tak kuch na sunai de to mic instance reset karo
+        // Atka hua mic: iOS khud 'no-speech'/'end' bhejta hai. 8 sec koi event nahi = mic hung, naya instance lo.
         clearTimeout(deadAir);
         deadAir = setTimeout(() => {
           if (shouldBeListening && isListening && !currentSpeechText && !isSpeaking && !isProcessing) {
+            dbg('hung -> reset');
             isListening = false;
             createRecognition();
-            restartMicLoop();
+            restartMicLoop(700);
           }
-        }, 7000);
+        }, 8000);
       };
 
       recognition.onresult = (event) => {
@@ -268,11 +275,6 @@
           submitSpokenText();
           return;
         }
-        // lagatar 2 baar khali cycle = mic shayad "behra" ho gaya, naya instance lo
-        if (!isProcessing && !isSpeaking) {
-          emptyCycles++;
-          if (emptyCycles >= 2) { emptyCycles = 0; createRecognition(); }
-        }
         restartMicLoop();
       };
     }
@@ -285,24 +287,27 @@
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
-    function restartMicLoop(delay = 250) {
+    function restartMicLoop(delay = 400) {
       if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
+        try { synth && synth.cancel(); } catch (e) {}     // bachi hui TTS audio session chhod de
         try { recognition.start(); }
-        catch (e) {                       // iOS: purana instance atka hua hai -> naya banao
-          createRecognition();
-          try { recognition.start(); } catch (e2) {}
+        catch (e) {
+          startFails++;
+          dbg('start fail ' + (e && e.name ? e.name : ''));
+          if (startFails >= 3) { startFails = 0; createRecognition(); }
         }
-        // watchdog: 2.5s me mic start na ho to naya instance
+        // 3 sec me start na ho to dobara koshish (naya instance sirf 3 fail ke baad)
         clearTimeout(startWatch);
         startWatch = setTimeout(() => {
           if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
-            createRecognition();
-            try { recognition.start(); } catch (e) {}
+            startFails++;
+            if (startFails >= 3) { startFails = 0; createRecognition(); }
+            restartMicLoop(300);
           }
-        }, 2500);
+        }, 3000);
       }, delay);
     }
 
@@ -411,11 +416,10 @@
       isSpeaking = false;
       isProcessing = false;
       if (shouldBeListening) {
-        // turant LISTENING dikhao, mic peeche se 120ms me start hota hai
-        updateUI('listening', '🔴', 'LISTENING', 'Listening, sir...');
+        updateUI('idle', '🎙️', 'STANDBY', '');          // LISTENING tabhi jab mic sach me audio pakde
         if (silentAudio) silentAudio.play().catch(() => {});
         emptyCycles = 0;
-        restartMicLoop(120);
+        restartMicLoop(450);
       } else {
         resetUI();
       }
@@ -528,9 +532,9 @@
     setInterval(() => {
       if (!shouldBeListening || isSpeaking || isProcessing) return;
       if (!isListening && Date.now() - lastChange > 6000) {
-        dbg('watchdog restart');
-        createRecognition();
-        try { recognition.start(); } catch (e) {}
+        dbg('watchdog');
+        lastChange = Date.now();
+        restartMicLoop(0);
       }
     }, 2000);
 

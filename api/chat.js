@@ -95,18 +95,21 @@ export default async function handler(req, res) {
     }
   }
 
+  let lastMeta = null;   // kaun sa model, kitne ms (frontend ke debug log ke liye)
+
   async function gpt(messages, tools = null, temp = 0.4, opts = {}) {
     const apiKey = process.env.Gemini_Api_Key || process.env.GEMINI_API_KEY;
     if (!apiKey) throw new Error('Gemini_Api_Key missing in Vercel Environment Variables.');
 
     const candidates = opts.candidates || ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.5-flash'];
     const maxTokens  = opts.maxTokens  || 600;
-    const timeoutMs  = opts.timeout    || 12000;
+    const timeoutMs  = opts.timeout    || 8000;
     let lastRes = null;
 
     for (const modelName of candidates) {
+      const tStart = Date.now();
       const r = await callGeminiModel(apiKey, modelName, messages, tools, temp, maxTokens, timeoutMs);
-      if (r.ok && r.data?.choices) return r.data;
+      if (r.ok && r.data?.choices) { lastMeta = { model: modelName, ms: Date.now() - tStart }; return r.data; }
       console.warn(`Gemini ${modelName} failed:`, r.status, JSON.stringify(r.data).slice(0, 300));
       lastRes = r;
       if (r.status === 401 || r.status === 403) break;
@@ -331,7 +334,7 @@ If asked to modify yourself or any file: use the modify_self or update_code tool
       await redisCmd(['SET', 'jarvis_permanent_memory', JSON.stringify(cloudHistory.slice(-20))]);
     }
 
-    return res.status(200).json({ reply: finalReply });
+    return res.status(200).json({ reply: finalReply, meta: lastMeta });
 
   } catch (err) {
     console.error('JARVIS CORE FAULT:', err.status, err.message);

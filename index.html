@@ -53,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V6.1 🧠</div>
+      <div>CORE: V6.2 🧠</div>
     </div>
 
   </div>
@@ -80,6 +80,7 @@
     let retryTimers = [];
     let audioCtx = null;
     let currentAudioSource = null; 
+    let isMicPrimed = false; // 🔥 NAYA FLAG: Beep rokne ke liye
 
     let speakingStartTime = 0;
     let processingStartTime = 0;
@@ -103,14 +104,12 @@
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
-    // 🔥 FIX: Beep sound hata diya gaya hai. Ab koi Oscillator nahi bajega.
     function initAudioContext() {
       if (!audioCtx) {
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) {
             audioCtx = new AC();
-            // iOS unlock karne ke liye ek chhoti si silent audio buffer play karte hain
             const buffer = audioCtx.createBuffer(1, 1, 22050);
             const source = audioCtx.createBufferSource();
             source.buffer = buffer;
@@ -166,7 +165,7 @@
         isListening = false;
         createRecognition();
         restartMicLoop(500);
-      }, 8000);
+      }, 12000); // 12 seconds tak wait karega
     }
 
     function createRecognition() {
@@ -263,11 +262,13 @@
     }
 
     async function primeMic() {
+      if (isMicPrimed) return; // 🔥 Beep rokne ka main logic
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
       try {
         dbg('Priming mic');
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         stream.getTracks().forEach(track => track.stop());
+        isMicPrimed = true; // Jab tak TTS na bole, dobara access nahi karega
         await new Promise(r => setTimeout(r, 100));
       } catch (e) {
         dbg('Prime fail');
@@ -289,7 +290,7 @@
           createRecognition();
         }
 
-        await primeMic(); 
+        await primeMic(); // Ab yeh baar-baar beep nahi karega
 
         try { synth && synth.cancel(); } catch (e) {}
         try { recognition.start(); }
@@ -306,7 +307,7 @@
             if (startFails >= 3) { startFails = 0; createRecognition(); }
             restartMicLoop(300);
           }
-        }, 3000);
+        }, 5000); // 3s se badhakar 5s kar diya taaki jaldi reset na ho
       }, delay);
     }
 
@@ -408,6 +409,7 @@
       
       isSpeaking = false;
       speakingStartTime = 0;
+      isMicPrimed = false; // 🔥 TTS ruka, ab naya mic access karega
     }
 
     function finishSpeaking(id) {
@@ -419,6 +421,7 @@
       speakingStartTime = 0;
       isProcessing = false;
       processingStartTime = 0;
+      isMicPrimed = false; // 🔥 Reset kiya taaki next mic access ho sake
       
       if (shouldBeListening) {
         updateUI('idle', '🎙️', 'STANDBY', '');
@@ -606,6 +609,7 @@
         speakingStartTime = 0;
         isProcessing = false;
         processingStartTime = 0;
+        isMicPrimed = false;
         clearTimeout(speakGuard);
         scheduleEscalatingRetry();
         return;

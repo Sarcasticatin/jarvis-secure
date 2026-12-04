@@ -1,11 +1,11 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (V5.3)
+//  JARVIS CORE BACKEND — /api/chat.js  (Hinglish Edition)
 //  Keys: Gemini_Api_Key, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
 //        TAVILY_KEY, GITHUB_HARDCODED_TOKEN, GITHUB_HARDCODED_REPO
 // ═══════════════════════════════════════════════════════════
 
-const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead)\b/;
-const CANCEL_RE = /\b(no|cancel|stop|abort|never mind)\b/;
+const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
+const CANCEL_RE = /\b(no|cancel|stop|abort|never mind|nahi|ruk jao|band karo)\b/;
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
@@ -125,7 +125,6 @@ export default async function handler(req, res) {
 
     // ══ 1. FOREGROUND POKE ═══════════════════════════════════
     if (body.type === 'poke') {
-      // ✅ FIX: Pehle 55% chance tha ki wo chup rahe. Ab sirf 20% (80% bar bolega).
       if (Math.random() > 0.8) {
         console.log('[POKE] Skipped (random)');
         return res.status(200).json({ speak: null });
@@ -149,10 +148,10 @@ export default async function handler(req, res) {
       const pokeData = await gpt([
         {
           role: 'system',
-          content: `You are JARVIS, Atin's personal AI. You are initiating contact unprompted like a human companion.
+          content: `You are JARVIS, Atin's desi personal AI. Speak like a witty, intelligent Indian friend.
 TONE: ${emotion}.
 TOPIC: ${topic}.
-RULE: Reference something specific from the recent memory below. One sentence only. British. No markdown.
+RULE: Speak in natural Hinglish (Hindi written in English script) or pure Hindi. Address him as 'Boss' or 'Atin'. Reference something specific from the recent memory below. One sentence only. No markdown.
 RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
         },
         { role: 'user', content: '[JARVIS initiates]' }
@@ -240,8 +239,10 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
 
     const systemMessage = {
       role: 'system',
-      content: `You are JARVIS, Atin's advanced personal AI. Crisp, witty, ultra-confident, British. Address him as 'sir' or 'boss'.
-Respond in 1-2 short sentences max. No markdown. Use the conversation history and details Atin has shared.
+      content: `You are JARVIS, Atin's advanced personal AI. 
+LANGUAGE: Speak in natural Hinglish (Hindi written in English script) or pure Hindi. Address him as 'Boss' or 'Atin'.
+PERSONALITY: Crisp, witty, ultra-confident, and slightly sarcastic like a desi tech-genius. 
+RESPONSE LENGTH: 1-2 short sentences max. No markdown. Use the conversation history and details Atin has shared.
 Current India date/time: ${currentIST}.
 If asked to modify yourself or any file: use the modify_self or update_code tools, never write code inline.`
     };

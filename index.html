@@ -53,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V5.0 🧠</div>
+      <div>CORE: V5.2 🧠</div>
     </div>
 
   </div>
@@ -61,8 +61,6 @@
   <script>
     // ═══════════════ CONFIG ═══════════════
     const USE_SERVER_TTS = false; // false = browser voice (iOS Safari ke liye sabse stable)
-    const USE_SILENT_AUDIO = false;
-    const USE_MIC_STREAM = false;
     const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==";
 
     // ═══════════════ STATE ═══════════════
@@ -82,12 +80,10 @@
     let speakGuard = null;
     let speakId = 0;
     let conversationHistory = [];
-    let micPrimed = false;
     let retryTimers = [];
 
-    // Web Audio API (iOS Audio Session को जिंदा रखने के लिए)
+    // AudioContext (iOS Audio Session ko jinda rakhne ke liye)
     let audioCtx = null;
-    let silentOscillator = null;
 
     const synth = window.speechSynthesis || null;
     const wlStatus = document.getElementById('wlStatus');
@@ -107,34 +103,27 @@
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
-    // ═══════════════ AUDIO CONTEXT (Main Fix) ═══════════════
-    // iOS पर माइक्रोफोन को TTS के बाद जिंदा रखने का यही सही तरीका है।
+    // ═══════════════ AUDIO CONTEXT (iOS Trick) ═══════════════
     function initAudioContext() {
       if (!audioCtx) {
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) {
             audioCtx = new AC();
-            // एक साइलेंट आवाज़ पैदा करें ताकि iOS को लगे ऑडियो सेशन अभी भी एक्टिव है
-            silentOscillator = audioCtx.createOscillator();
-            const gainNode = audioCtx.createGain();
-            gainNode.gain.value = 0; // वॉल्यूम 0 (साइलेंट)
-            silentOscillator.connect(gainNode);
-            gainNode.connect(audioCtx.destination);
-            silentOscillator.start();
+            // Silent oscillator chalayenge taaki session kabhi sleep na ho
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            gain.gain.value = 0;
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
             dbg('AudioCtx ON');
           }
         } catch (e) { dbg('AudioCtx fail'); }
       }
       if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume().then(() => dbg('AudioCtx resumed')).catch(() => {});
+        audioCtx.resume().catch(()=>{});
       }
-    }
-
-    function setAudioSession(type, log) {
-      try {
-        if ('audioSession' in navigator) { navigator.audioSession.type = type; }
-      } catch (e) {}
     }
 
     async function acquireWakeLock() {
@@ -148,17 +137,6 @@
         wlStatus.innerText = 'STARK SHIELD: ENFORCED 🛡️';
         wlStatus.className = 'text-green-400 font-bold animate-pulse';
       } catch (e) {}
-    }
-
-    async function primeMic() {
-      if (micPrimed) return;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micPrimed = true; return; }
-      micPrimed = true;
-      try {
-        dbg('Priming mic');
-        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-        s.getTracks().forEach(t => t.stop());
-      } catch (e) { dbg('Prime fail'); }
     }
 
     // ═══════════════ UI ═══════════════
@@ -189,7 +167,7 @@
         if (!shouldBeListening || isSpeaking || isProcessing) return;
         if (!isListening) return;
         if (currentSpeechText) { scheduleDeadAir(); return; }
-        dbg('Hung -> reset');
+        dbg('hung -> reset');
         isListening = false;
         createRecognition();
         restartMicLoop(500);
@@ -213,7 +191,7 @@
       
       recognition.continuous = false;
       recognition.interimResults = true;
-      recognition.lang = 'en-IN'; // भारतीय लहजे के लिए बेहतर (चाहें तो en-US कर सकते हैं)
+      recognition.lang = 'en-IN';
 
       recognition.onstart = () => {
         clearTimeout(startWatch);
@@ -279,6 +257,22 @@
       try { recognition && recognition.stop(); } catch (e) {}
     }
 
+    // ═══════════════ MAIN FIX: Prime Mic ═══════════════
+    // Yeh function iOS ko majboor karta hai ki woh mic ko wapas chalu kare.
+    // Bina iske, TTS ke baad mic "zombie" state me chala jata hai.
+    async function primeMic() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      try {
+        dbg('Priming mic');
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach(track => track.stop());
+        // 100ms ka buffer do taaki iOS audio route switch kar sake
+        await new Promise(r => setTimeout(r, 100));
+      } catch (e) {
+        dbg('Prime fail');
+      }
+    }
+
     function restartMicLoop(delay = 400) {
       if (!recognition || !shouldBeListening || isSpeaking || isProcessing || isListening) return;
       dbg(`st S${isSpeaking?1:0} P${isProcessing?1:0} W${shouldBeListening?1:0} E${emptyCycles}`);
@@ -286,7 +280,6 @@
       restartTimer = setTimeout(async () => {
         if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
         
-        setAudioSession('play-and-record');
         if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
 
         if (emptyCycles >= 3) {
@@ -295,7 +288,7 @@
           createRecognition();
         }
 
-        await primeMic();
+        await primeMic(); // <--- YAHAN MIC PRIME HO RAHA HAI
 
         try { synth && synth.cancel(); } catch (e) {}
         try { recognition.start(); }
@@ -330,8 +323,7 @@
 
     // ═══════════════ TAP ═══════════════
     coreButton.addEventListener('click', async () => {
-      initAudioContext(); // सबसे पहले ऑडियो सेशन अनलॉक करें
-      setAudioSession('play-and-record');
+      initAudioContext();
       acquireWakeLock();
 
       if (isSpeaking) {
@@ -420,12 +412,10 @@
       
       if (shouldBeListening) {
         updateUI('idle', '🎙️', 'STANDBY', '');
-        setAudioSession('play-and-record');
         if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
         emptyCycles = 0;
         
-        // iOS WebKit Bug: TTS ख़त्म होने के बाद सेशन को 'playback' से 'record' में आने में टाइम लगता है।
-        // इसलिए 1.5 सेकंड का बफर दें, फिर माइक रीस्टार्ट करें।
+        // 1.5 second wait, phir aggressive retry shuru karo
         setTimeout(() => {
             if (shouldBeListening && !isListening && !isSpeaking && !isProcessing) {
                 scheduleEscalatingRetry();
@@ -445,18 +435,23 @@
       const attempt = () => {
         if (!shouldBeListening) return;
         if (isListening || isSpeaking || isProcessing) return; // रिकवर हो गया
+        
         if (idx >= delays.length) {
           dbg('retry exhausted');
           return;
         }
         const d = delays[idx++];
         dbg(`retry in ${d}ms`);
-        const t = setTimeout(() => {
+        
+        const t = setTimeout(async () => {
           if (!shouldBeListening || isSpeaking || isProcessing || isListening) return;
           try { recognition && recognition.abort(); } catch (e) {}
           isListening = false;
+          
+          // HAR RETRY PAR MIC PRIME KARENGE
+          await primeMic(); 
           restartMicLoop(0);
-          attempt(); // अगर फिर फेल हुआ तो अगला रिट्राई
+          attempt(); 
         }, d);
         retryTimers.push(t);
       };
@@ -520,7 +515,6 @@
         try { synth.resume(); } catch (e) {}
         synth.speak(u);
 
-        // iOS bug: speechSynthesis अटक जाता है, इसे जगाए रखने के लिए हर 10 सेकंड में pause/resume
         keepAlive = setInterval(() => {
           if (!synth.speaking) { clearInterval(keepAlive); return; }
           try { synth.pause(); synth.resume(); } catch (e) {}
@@ -541,14 +535,13 @@
       setTimeout(next, 150);
     }
 
-    async function speak(text) {
+    function speak(text) {
       stopMicPure();
       stopSpeech();
       const id = speakId;
       isSpeaking = true;
       isProcessing = false;
       updateUI('speaking', '🔊', 'JARVIS', text);
-      setAudioSession('playback');
 
       speakGuard = setTimeout(() => {
         try { synth && synth.cancel(); } catch (e) {}
@@ -572,7 +565,6 @@
       if (document.visibilityState !== 'visible') return;
       if (shouldBeListening) {
         acquireWakeLock();
-        setAudioSession('play-and-record');
         if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
         restartMicLoop();
       }

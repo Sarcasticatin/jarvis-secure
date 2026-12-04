@@ -53,7 +53,7 @@
     <div class="flex justify-between w-full text-[9px] text-zinc-600 border-t border-zinc-900 pt-4 px-2">
       <div id="wlStatus" class="text-cyan-500/70 font-bold">STARK SHIELD: IDLE 💤</div>
       <div>MODE: PWA_ACTIVE</div>
-      <div>CORE: V6.0 🧠</div>
+      <div>CORE: V6.1 🧠</div>
     </div>
 
   </div>
@@ -103,18 +103,19 @@
       if (dbgEl) dbgEl.textContent = dbgLines.join('\n');
     }
 
+    // 🔥 FIX: Beep sound hata diya gaya hai. Ab koi Oscillator nahi bajega.
     function initAudioContext() {
       if (!audioCtx) {
         try {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) {
             audioCtx = new AC();
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            gain.gain.value = 0;
-            osc.connect(gain);
-            osc.connect(audioCtx.destination);
-            osc.start();
+            // iOS unlock karne ke liye ek chhoti si silent audio buffer play karte hain
+            const buffer = audioCtx.createBuffer(1, 1, 22050);
+            const source = audioCtx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(audioCtx.destination);
+            source.start(0);
             dbg('AudioCtx ON');
           }
         } catch (e) { dbg('AudioCtx fail'); }
@@ -465,13 +466,11 @@
       attempt();
     }
 
-    // ── Web Audio API Server Voice Player (Edge TTS) ──
     async function speakWithServerVoice(text, id) {
       try {
         dbg('TTS fetch...'); 
         const t0 = Date.now();
         
-        // Cache buster taaki purana response na aaye
         const res = await fetch('/api/chat?t=' + Date.now(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -491,7 +490,7 @@
         if (audioCtx.state === 'suspended') await audioCtx.resume();
 
         const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-        dbg('Playing Prabhat'); // Confirm karta hai ki nayi voice chal rahi hai
+        dbg('Playing Prabhat'); 
         
         const source = audioCtx.createBufferSource();
         source.buffer = audioBuffer;
@@ -511,7 +510,6 @@
       }
     }
 
-    // ── Fallback Browser Voice ──
     let inVoice = null;
     function loadVoice() {
       if (!synth) return;

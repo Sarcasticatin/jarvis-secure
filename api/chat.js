@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-//  JARVIS CORE BACKEND — /api/chat.js  (V6.0 - TTS + Hinglish)
+//  JARVIS CORE BACKEND — /api/chat.js  (V6.2 - Human Voice)
 // ═══════════════════════════════════════════════════════════
 
 const YES_RE    = /\b(yes|confirm|do it|deploy|go ahead|haan|theek hai|kar do)\b/;
@@ -12,28 +12,44 @@ export default async function handler(req, res) {
   const body = req.body || {};
 
   // ═══════════════════════════════════════════════════════════
-  // 🎙️ TTS ENGINE (Free Edge Neural Voice Integration)
+  // 🎙️ TTS ENGINE (OpenAI Human-Like Voice via Pollinations)
   // ═══════════════════════════════════════════════════════════
   if (body.type === 'tts') {
     const text = body.text;
     if (!text) return res.status(400).json({ error: 'Text required' });
+    
     try {
-      // 'en-IN-PrabhatNeural' (Male), 'en-IN-NeerjaNeural' (Female)
-      const voice = 'en-IN-PrabhatNeural'; 
-      const url = `https://api.streamelements.com/kappa/v2/speech?voice=${voice}&text=${encodeURIComponent(text)}`;
+      // 1. OpenAI TTS (Onyx = Deep Male Human Voice)
+      const voice = 'onyx'; 
+      const pollinationsUrl = `https://text.pollinations.ai/${encodeURIComponent(text)}?model=openai-audio&voice=${voice}`;
       
-      const response = await fetch(url, {
-        headers: {
-          // API block na kare isliye user-agent bheja hai
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        }
+      const response = await fetch(pollinationsUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' }
       });
       
-      if (!response.ok) throw new Error('Edge TTS API error');
+      if (response.ok) {
+        const arrayBuffer = await response.arrayBuffer();
+        if (arrayBuffer.byteLength > 1000) { 
+          res.setHeader('Content-Type', 'audio/mpeg');
+          return res.send(Buffer.from(arrayBuffer));
+        }
+      }
       
-      const audioBuffer = await response.arrayBuffer();
+      // 2. Fallback: Agar OpenAI fail ho jaye, toh Edge TTS use karein (Prabhat)
+      console.log('Pollinations fail -> Edge TTS');
+      const edgeVoice = 'en-IN-PrabhatNeural';
+      const edgeUrl = `https://api.streamelements.com/kappa/v2/speech?voice=${edgeVoice}&text=${encodeURIComponent(text)}`;
+      
+      const edgeRes = await fetch(edgeUrl, { 
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } 
+      });
+      
+      if (!edgeRes.ok) throw new Error('TTS failed');
+      
+      const edgeBuffer = await edgeRes.arrayBuffer();
       res.setHeader('Content-Type', 'audio/mpeg');
-      return res.send(Buffer.from(audioBuffer));
+      return res.send(Buffer.from(edgeBuffer));
+      
     } catch (error) {
       console.error('TTS Error:', error);
       return res.status(500).json({ error: 'TTS failed' });
@@ -172,10 +188,10 @@ export default async function handler(req, res) {
       const pokeData = await gpt([
         {
           role: 'system',
-          content: `You are JARVIS, Atin's personal AI. You talk like a smart, witty Indian friend.
+          content: `You are JARVIS, Atin's personal AI buddy.
 TONE: ${emotion}.
 TOPIC: ${topic}.
-RULE: Reply strictly in casual Hinglish (Hindi words in English alphabet, like 'Bhai', 'Yaar', 'Mast', 'Kya scene hai'). Do NOT use formal or pure Hindi. Reference memory. One sentence only.
+RULE: Reply ONLY in natural, casual Hinglish (Hindi words in English alphabet, like 'Bhai', 'Yaar', 'Mast', 'Kya scene hai'). Do NOT use formal or pure Hindi. Use words like "Arre", "Yaar", "Bhai". Keep it human-like with natural pauses. Reference memory. One sentence only.
 RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
         },
         { role: 'user', content: '[JARVIS initiates]' }
@@ -261,6 +277,7 @@ RECENT MEMORY:\n${memSnippet || 'No prior context yet.'}`
 LANGUAGE RULE: Reply ONLY in natural, casual Hinglish (Hindi written in English letters). Examples: "Bhai, aaj mausam mast hai", "Atin, kya chal raha hai?", "Arre yaar, ye toh badhiya hai". 
 NEVER use pure Hindi (Devanagari) or formal English. 
 PERSONALITY: Witty, smart, sarcastic, like a close Indian friend.
+TONE: Speak with emotion. Use words like "Arre", "Yaar", "Bhai". Use commas and pauses naturally so it sounds like a human talking on a call.
 Keep replies very short (max 1-2 sentences). No markdown.
 Current time: ${currentIST}.
 If asked to modify code, use tools.`
